@@ -14,9 +14,11 @@
     │  HTTPS（内网 IP 白名单由 Caddy @outside 限定）
     ▼
 Caddy (https://wbgameshelf.dynv6.net)
-    ├── @kbOauthCallback：path=/auth/callback 且带一次性 Cookie rill_kb_oauth_cb → 127.0.0.1:18120 (KB)
-    ├── @kbPath：path=/kb 或 /kb/*                              → 127.0.0.1:18120 (KB)
-    └── fallback handle                                         → 127.0.0.1:18000 (试玩台，原样不变)
+    │  （站点块内使用单一 route { ... } 固定以下中间件执行顺序）
+    ├── 0. request_body / encode @publicText / respond @outside 403（非内网先 403）
+    ├── 1. path=/auth/callback 且带一次性 Cookie rill_kb_oauth_cb → 127.0.0.1:18120 (KB)
+    ├── 2. path=/kb 或 /kb/*（body 上限 2MB）                     → 127.0.0.1:18120 (KB)
+    └── 3. 其余全部路径                                          → 127.0.0.1:18000 (试玩台，原样不变)
 
 KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb）
     ├── 飞书 OAuth + PKCE + 会话校验（server/auth.mjs）
@@ -150,8 +152,8 @@ sudo systemctl restart rill-dev-kb
 Caddy 配置变更安全流程（不影响试玩台和 Halo）：
 
 1. 先备份：`sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-rillkb-$(date +%Y%m%d%H%M%S)`
-2. 编辑 `https://wbgameshelf.dynv6.net` 块，把原 `reverse_proxy 127.0.0.1:18000 { ... }` 替换为 `deploy/caddy-wbgameshelf-kb.conf.example` 中的 handle 结构（保持 `@outside` 内网拦截和 `tls` 配置不变）。
-3. 验证语法与路由树：`sudo /usr/local/bin/caddy validate --config /etc/caddy/Caddyfile`
+2. 编辑 `https://wbgameshelf.dynv6.net` 块。当前线上该站点块全文可直接参考 `deploy/caddy-wbgameshelf-kb.conf.example`（与线上 `/etc/caddy/Caddyfile` 中的站点块逐字一致）。注意**不要**改用裸 `handle` 块替代 `route`：实测 Caddy 默认指令排序会把 `handle` 放到 `respond @outside 403` 之前从而绕过非内网 403；`route` 内的 `reverse_proxy` 链才能保证 `@outside` 先执行。
+3. 验证语法与路由树：`sudo /usr/local/bin/caddy validate --config /etc/caddy/Caddyfile`，并可用 `sudo /usr/local/bin/caddy adapt --config /etc/caddy/Caddyfile` 核对 `host: wbgameshelf.dynv6.net` 下中间件顺序为 body → encode → 403 → KB → 18000。
 4. 优雅重载（不中断现有连接）：`sudo systemctl reload caddy`
 5. 立即回归检查：
    - `curl -s -o /dev/null -w '%{http_code}\n' https://wbgameshelf.dynv6.net/` → 与改动前一致

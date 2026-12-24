@@ -10,8 +10,9 @@ Group=rill-kb
 WorkingDirectory=/opt/rill-dev-kb/repo
 EnvironmentFile=/etc/rill-dev-kb.env
 Environment=HOME=/var/lib/rill-dev-kb
-Environment=PATH=/opt/rill-dev-kb/runtime/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=/opt/rill-dev-kb/runtime/bin:/usr/local/bin:/usr/bin:/usr/sbin:/bin
 Environment=NPM_CONFIG_CACHE=/var/lib/rill-dev-kb/.npm
+Environment="GIT_SSH_COMMAND=ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts -o StrictHostKeyChecking=yes"
 ExecStart=/opt/rill-dev-kb/runtime/bin/node server/kb-server.mjs
 Restart=on-failure
 RestartSec=5
@@ -23,7 +24,7 @@ PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
 ReadWritePaths=/opt/rill-dev-kb /var/lib/rill-dev-kb
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

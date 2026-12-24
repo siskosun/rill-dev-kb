@@ -141,7 +141,7 @@ export default function AdminApp() {
     if (nextLive.isAdmin) {
       setStatusTone('ok');
       setStatusMsg(
-        `飞书管理员已登录（${nextLive.userName}）：保存后自动写入仓库、提交并推送 GitHub，随后自动构建并切换线上版本（约 1 分钟，期间无需重启服务）。`,
+        `飞书管理员已登录（${nextLive.userName}）：保存后自动写入仓库、提交并推送 GitHub，随后自动构建并切换线上版本（实测约 20～40 秒，期间无需重启服务）。`,
       );
       const adminApi = `${basePrefix}/api/admin/portal`;
       void fetch(adminApi, {

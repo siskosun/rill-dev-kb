@@ -1,47 +1,48 @@
-# 将下面两段放进现有 Caddy 站点 `https://wbgameshelf.dynv6.net { ... }` 中，
-# 并把原有的 `reverse_proxy 127.0.0.1:18000 { ... }` 包进最后的 fallback `handle { ... }`。
-# 注意：Caddy `handle` 块互斥，必须保证 fallback handle 与两个 @kb 句柄同级，且 @outside 内网限制保留在原位置（handle 之前或之内）。
+# 当前线上（172.31.0.231）实际生效的 https://wbgameshelf.dynv6.net 站点完整块（与 /etc/caddy/Caddyfile 逐字一致）。
+# 若要重装/迁移，可直接用此块替换同名站点块（证书路径与原配置一致），然后执行：
+#   caddy validate --config /etc/caddy/Caddyfile && systemctl reload caddy
 #
-# 工作原理：
-# 1) 所有 /kb 与 /kb/* 请求原样透传给 127.0.0.1:18120 的 KB 服务（不用 handle_path，不去前缀）。
-# 2) OAuth 回调复用试玩台已在飞书后台登记的 https://wbgameshelf.dynv6.net/auth/callback：
-#    KB 发起登录时写入 Path=/auth/callback、Max-Age=300 的一次性标记 Cookie `rill_kb_oauth_cb`，
-#    只有携带该 Cookie 的 /auth/callback 才进入 KB；试玩台自身的登录（只有 __Host-wb_auth_state）永远进入 18000。
-# 3) KB 会话 Cookie 名为 rill_kb_session、Path=/kb，不会发给试玩台；试玩台 Cookie 名为 __Host-wb_session，互不冲突。
-#    若 KB 回调实际落到了试玩台（例如标记 Cookie 丢失），试玩台只会因 state 不匹配返回 400，绝不会错误登录或污染试玩台会话。
+# 关键点：使用 route { ... } 固定顺序执行，避免 Caddy 默认把 handle 排到 respond @outside 403 之前而绕过内网限制。
+# 回调分流原理：只有带 KB 一次性 Cookie（rill_kb_oauth_cb）的 /auth/callback 进入 18120，其余 /auth/callback 与全站请求进入试玩台 18000。
 
-	@kbOauthCallback {
-		path /auth/callback
-		header Cookie *rill_kb_oauth_cb=*
-	}
-
-	@kbPath path /kb /kb/*
-
-	handle @kbOauthCallback {
-		reverse_proxy 127.0.0.1:18120 {
-			header_up X-Real-IP {remote_host}
-			header_up X-Forwarded-Proto https
-			header_up X-Forwarded-For {remote_host}
-			header_up -X-Wanba-Gateway-Secret
-		}
-	}
-
-	handle @kbPath {
+https://wbgameshelf.dynv6.net {
+	tls /etc/caddy/wbgameshelf.crt /etc/caddy/wbgameshelf.key
+	route {
+		@publicText path / /index.html /app.js /art.js /creation.js /room-bridge.js /app.css /creation.css /api/catalog /api/tags
 		request_body {
+			max_size 62914560
+		}
+		encode @publicText zstd gzip
+		@outside not remote_ip 192.168.0.0/16 172.16.0.0/12 10.0.0.0/8
+		respond @outside 403
+
+		@kbOauthCallback {
+			path /auth/callback
+			header Cookie *rill_kb_oauth_cb=*
+		}
+		@kbPath path /kb /kb/*
+		request_body @kbPath {
 			max_size 2097152
 		}
-		reverse_proxy 127.0.0.1:18120 {
-			header_up X-Real-IP {remote_host}
-			header_up X-Forwarded-Proto https
-			header_up X-Forwarded-For {remote_host}
-			header_up -X-Wanba-Gateway-Secret
-		}
-	}
 
-	handle {
+		reverse_proxy @kbOauthCallback 127.0.0.1:18120 {
+				header_up X-Real-IP {remote_host}
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-For {remote_host}
+				header_up -X-Wanba-Gateway-Secret
+		}
+
+		reverse_proxy @kbPath 127.0.0.1:18120 {
+				header_up X-Real-IP {remote_host}
+				header_up X-Forwarded-Proto https
+				header_up X-Forwarded-For {remote_host}
+				header_up -X-Wanba-Gateway-Secret
+		}
+
 		reverse_proxy 127.0.0.1:18000 {
-			header_up X-Real-IP {remote_host}
-			header_up X-Forwarded-Proto https
-			header_up -X-Wanba-Gateway-Secret
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto https
+		header_up -X-Wanba-Gateway-Secret
 		}
 	}
+}
