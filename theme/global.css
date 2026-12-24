@@ -1,0 +1,95 @@
+/* Rspress 侧边栏：参考 PandaWiki 的浅色目录树、左侧激活竖条与圆角浅底 */
+.rp-sidebar-item {
+  border-radius: 6px;
+  margin-block: 2px;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.rp-sidebar-item:hover {
+  background-color: var(--rp-c-bg-soft, #f1f5f9);
+}
+
+.rp-sidebar-item--active,
+.rp-sidebar-item--active:hover {
+  background-color: var(--rp-c-bg-soft, #eef1f6);
+  box-shadow: inset 3px 0 0 var(--rp-c-text-1, #1e293b);
+  font-weight: 600;
+}
+
+.rp-sidebar-group__items {
+  margin-block-start: 2px;
+  margin-block-end: 10px;
+}
+
+.rp-sidebar-item--group-item {
+  font-size: 0.9rem;
+}
+
+.rp-search-button {
+  border-radius: 999px;
+  border: 1px solid var(--rp-c-divider, #e2e8f0);
+  background: var(--rp-c-bg, #ffffff);
+}
+
+/* 共享按钮与标签样式 */
+.rill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  border: 1px solid transparent;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.rill-btn--dark {
+  background: #17181c;
+  color: #ffffff !important;
+  border-color: #17181c;
+}
+
+.rill-btn--dark:hover,
+.rill-btn--dark:focus-visible {
+  background: #2d2f36;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.16);
+}
+
+.rill-btn--light {
+  background: var(--rp-c-bg, #ffffff);
+  color: var(--rp-c-text-1, #1e293b) !important;
+  border-color: var(--rp-c-divider, #d7dce5);
+}
+
+.rill-btn--light:hover,
+.rill-btn--light:focus-visible {
+  border-color: #94a3b8;
+  background: var(--rp-c-bg-soft, #f8fafc);
+}
+
+.rill-btn--primary {
+  background: #2563eb;
+  color: #ffffff !important;
+  border-color: #2563eb;
+}
+
+.rill-btn--primary:hover,
+.rill-btn--primary:focus-visible {
+  background: #1d4ed8;
+}
+
+.rill-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.rill-btn[aria-busy='true'] {
+  opacity: 0.75;
+  cursor: progress;
+}

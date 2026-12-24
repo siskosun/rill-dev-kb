@@ -1,0 +1,35 @@
+---
+title: 游戏模板规范
+description: Rill 游戏模板的目录结构、frontmatter 元数据字段与版本维护规则，供人类选型与 AI 按标签筛选模板。
+---
+
+# 游戏模板规范
+
+模板放在仓库根的 `templates/<template-id>/`，每个模板是可独立 `npm install && npm run build` 的最小工程，并带有记录适用版本的 `README.md` frontmatter。
+
+## 内置基础模板
+
+当前内置模板 `templates/phaser-rill-basic`：Phaser 4 + TypeScript 5.9 + Vite 8，锁死依赖版本，避免新建项目时拿到未验证的大版本升级（例如 TypeScript 7 或 Phaser 后续小版本 API 调整）。
+
+```json file="<root>/templates/phaser-rill-basic/package.json"
+```
+
+### 模板元数据字段约定
+
+AI 在挑选模板时先读 `templates/*/README.md` 顶部的 frontmatter，不用逐个点开代码看：
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 模板唯一标识，建议与目录名一致 |
+| `phaserVersion` | 是 | 模板验证通过的 Phaser 版本（如 `4.3.0`） |
+| `tags` | 是 | 玩法与结构标签数组（如 `[starter, phaser4]`） |
+| `maturity` | 是 | `draft`（草稿）/ `verified`（已跑通构建与试玩） |
+
+## 版本升级与自动验证门禁
+
+`npm run verify` 中的 `check-templates` 会对 `templates/` 下每个带 `package.json` 的模板自动执行：
+1. 核对 `README.md` frontmatter 的 `phaserVersion` 与 `package.json` 中声明的 `phaser` 版本一致、`maturity` 为合法值；
+2. 用模板自己的 `tsconfig.json` 运行 `tsc --noEmit`（与模板 `package.json` 的 `build` 第一步一致）；
+3. 用 Vite 将模板构建到系统临时目录并校验 `index.html` 与相对资源真实存在（不在模板目录留下 `dist/`）。
+
+模板升级走 Git 提交与标签管理：只有实际通过上述自动构建门禁的模板才应标为 `maturity: verified`（草稿标 `draft`）。对跨大版本改动（例如未来 Phaser 5 或 Rill SDK v2），在 `templates/` 新增独立目录演进，不要悄悄覆盖稳定模板。

@@ -1,0 +1,44 @@
+---
+title: 可玩案例合集
+description: 同页嵌入多个 Phaser 可试玩案例的实测页：验证懒挂载、多 WebGL 实例隔离、键鼠交互与销毁释放。
+---
+
+import PlayableDemo from '../../../web/PlayableDemo.tsx';
+
+# 可玩案例合集（多实例嵌入测试）
+
+本页同时放置两个独立的 Phaser 可玩案例，用来检验知识库长期维护「交互式案例库」时的真实表现：
+
+1. **WebGL 上下文隔离**：每个案例运行在独立 `<iframe>` 中，互不共享全局变量或输入监听；不点击运行时只显示封面卡片，不占用 WebGL 上下文。
+2. **释放机制**：运行后可点击「停止并释放画布」卸载 iframe，主动释放 WebGL 上下文，避免一个页面反复玩多个 demo 后触发浏览器上下文上限。
+3. **鉴权兼容**：因为 iframe 与文档站同源（都由外层网关保护在同一域名/路径下），公司网关或 Basic Auth 登录后静态资源可直接加载，不会出现跨域 Cookie 丢失问题。
+
+## 案例一：对象池分配对比压测
+
+左半屏模拟「每次新建对象 + 到期销毁」，右半屏用 `ObjectPool` 复用；按 `1` / `2` / `3` 切换发射速率档位，直观对比右侧「累计实例化对象」很快收敛到平台期、左侧数字持续上涨的现象。
+
+<PlayableDemo
+  slug="pool-stress"
+  title="对象池分配对比压测"
+  description="左右两侧同速率发射子弹：左侧每次新建销毁，右侧走对象池复用。观察累计实例化对象数量的差异。"
+  controlsHint="点击运行后按数字键 1 / 2 / 3 切换发射速率（600 / 1200 / 2400 发每秒），R 清零"
+/>
+
+## 案例二：能量收集与弹幕闪避
+
+带得分、生命值、暂停与重开完整闭环的玩法示例，玩家可在真实交互中检验对象复用计数。
+
+<PlayableDemo
+  slug="pool-dodge"
+  title="能量收集与弹幕闪避"
+  description="完整的可玩闭环：移动拾取、受击扣血、生命归零与重开。"
+  controlsHint="方向键或鼠标拖动移动，空格暂停，R 重开"
+/>
+
+> 提示：键盘焦点在 Phaser 画布（iframe）内时，方向键、空格和字母数字键都会交给游戏处理；此时按文档站的 `Ctrl+K` 搜索快捷键不会触发外层页面，点击一下画布外的正文区域即可恢复页面快捷键。这是浏览器 iframe 的正常焦点行为。
+
+## 嵌入约定（供后续新增案例复用）
+
+1. 案例源码放 `demos/<slug>/`，`index.html` 用相对路径引用 `./src/main.ts`。
+2. `scripts/demo-slugs.mjs` 会自动扫描并构建所有包含 `index.html` 的 `demos/<slug>/` 目录（无需手工登记 slug 列表）；构建使用 `base: './'`，保证产物部署在子路径 `/demos/<slug>/` 时 JS bundle 依然能找到。
+3. 在 `.mdx` 中 `import PlayableDemo from ...` 后写 `<PlayableDemo slug="..." title="..." description="..." />`；组件内部用 `normalizeImagePath` 自动带上站点 `base` 前缀（例如将来部署在 `/kb/` 子路径下也指向 `/kb/demos/<slug>/index.html`）。

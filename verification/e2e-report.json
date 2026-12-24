@@ -1,0 +1,184 @@
+{
+  "generatedAt": "2026-12-24T10:40:39.901Z",
+  "nodeVersion": "v26.10.0",
+  "baseUrl": "http://127.0.0.1:4189",
+  "checks": [
+    {
+      "name": "初始页面无 iframe（零 WebGL 上下文预占）",
+      "pass": true
+    },
+    {
+      "name": "左侧侧边栏已渲染开发指南链接",
+      "pass": true
+    },
+    {
+      "name": "压测 demo iframe 已加载",
+      "pass": true
+    },
+    {
+      "name": "无头浏览器中压测运行帧率正常（SwiftShader 软渲染）",
+      "pass": true,
+      "detail": {
+        "fps": 48
+      }
+    },
+    {
+      "name": "左侧无池模式持续大量实例化对象",
+      "pass": true,
+      "detail": {
+        "delta2s": 2249
+      }
+    },
+    {
+      "name": "右侧对象池稳态下大量真复用",
+      "pass": true,
+      "detail": {
+        "reuseDelta2s": 2238
+      }
+    },
+    {
+      "name": "右侧对象池累计新建进入平台期",
+      "pass": true,
+      "detail": {
+        "createDelta2s": 11,
+        "rightCreatedTotal": 1470
+      }
+    },
+    {
+      "name": "点击 iframe 聚焦后按数字键 3 可切换档位",
+      "pass": true
+    },
+    {
+      "name": "压测按 R 重置后左侧累计分配数从数千级清零",
+      "pass": true,
+      "detail": {
+        "before": 4327,
+        "after": 271
+      }
+    },
+    {
+      "name": "点击停止后 iframe 卸载，WebGL 画布释放",
+      "pass": true
+    },
+    {
+      "name": "二次进入案例页同样零预挂载 iframe",
+      "pass": true
+    },
+    {
+      "name": "玩法 demo iframe 已加载",
+      "pass": true
+    },
+    {
+      "name": "鼠标点击画布与方向键控制玩家位置变化",
+      "pass": true,
+      "detail": {
+        "fromX": 480,
+        "toX": 334
+      }
+    },
+    {
+      "name": "玩法中对象池发生真复用且新建数受上限控制",
+      "pass": true,
+      "detail": {
+        "createdTotal": 12,
+        "reusedTotal": 2,
+        "activeCount": 7
+      }
+    },
+    {
+      "name": "玩法按 R 重开后玩家位置复位到初始中线附近",
+      "pass": true,
+      "detail": {
+        "playerX": 480
+      }
+    },
+    {
+      "name": "浏览器弹窗搜索「GC抖动」结果行命中性能页",
+      "pass": true
+    },
+    {
+      "name": "浏览器弹窗搜索「碰撞 检测」结果行命中性能页",
+      "pass": true
+    },
+    {
+      "name": "浏览器弹窗搜索「弹幕 卡顿」结果行命中性能页（第 5 类锚定查询）",
+      "pass": true
+    },
+    {
+      "name": "弹窗搜索结果行非空（防选择器匹配 0 假通过）",
+      "pass": true,
+      "detail": {
+        "modalPaths": [
+          "/components/object-pool",
+          "/components/demos",
+          "/guide/performance",
+          "/api/classes/object-pool.ObjectPool",
+          "/api/interfaces/object-pool.ObjectPoolOptions"
+        ]
+      }
+    },
+    {
+      "name": "弹窗搜索「对象池」同一页面不出现重复结果行",
+      "pass": true,
+      "detail": {
+        "modalPaths": [
+          "/components/object-pool",
+          "/components/demos",
+          "/guide/performance",
+          "/api/classes/object-pool.ObjectPool",
+          "/api/interfaces/object-pool.ObjectPoolOptions"
+        ]
+      }
+    },
+    {
+      "name": "v1 页面弹窗搜索 WebGPU 结果行为 0 条（不串 v2）",
+      "pass": true
+    },
+    {
+      "name": "v2 页面弹窗结果行命中 v2 路线文档（非侧边栏链接）",
+      "pass": true,
+      "detail": {
+        "v2ModalHrefs": [
+          "/v2/guide/roadmap",
+          "/v2/"
+        ]
+      }
+    },
+    {
+      "name": "TypeDoc API 页面正常渲染 ObjectPool 与 acquire 文档",
+      "pass": true
+    },
+    {
+      "name": "主页渲染分组卡片与「内容摘要」框",
+      "pass": true
+    },
+    {
+      "name": "管理页表格在当前视口无横向滚动溢出",
+      "pass": true
+    },
+    {
+      "name": "静态只读模式「新建页面」生成待下载源文件列表而不假装已上线",
+      "pass": true
+    },
+    {
+      "name": "只读导出模式不会在仓库里产生未下载写入的幽灵文件",
+      "pass": true
+    },
+    {
+      "name": "浏览器运行全程无未捕获 JS 异常",
+      "pass": true,
+      "detail": {
+        "pageErrors": []
+      }
+    },
+    {
+      "name": "控制台无非预期 error 日志",
+      "pass": true,
+      "detail": {
+        "consoleErrors": []
+      }
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": []
+}

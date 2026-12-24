@@ -1,0 +1,46 @@
+{
+  "name": "rill-dev-kb",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "clean:generated": "node scripts/clean-generated.mjs",
+    "build:demos": "node scripts/build-demos.mjs",
+    "build": "node scripts/run-build.mjs",
+    "dev": "npm run clean:generated && npm run build:demos && rspress dev",
+    "preview": "rspress preview --port 4173 --host 127.0.0.1",
+    "test": "node scripts/run-unit-tests.mjs",
+    "test:search": "node --test tests/search/search.test.mjs",
+    "check:templates": "node scripts/check-templates.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "sync:skills": "node scripts/sync-skills.mjs",
+    "check:skills": "node scripts/sync-skills.mjs --check",
+    "portal": "node scripts/portal.mjs",
+    "sync:portal": "node scripts/portal.mjs sync",
+    "check:portal": "node scripts/portal.mjs check",
+    "edit:bridge": "node scripts/edit-bridge.mjs",
+    "edit:dev": "node scripts/dev-with-edit.mjs",
+    "verify": "node scripts/verify.mjs",
+    "test:e2e": "node scripts/e2e-browser.mjs",
+    "test:e2e:admin": "node scripts/e2e-admin-dev.mjs",
+    "start:kb": "node server/kb-server.mjs",
+    "test:e2e:live": "node scripts/e2e-live-server.mjs",
+    "publish:release": "node scripts/publish-release.mjs"
+  },
+  "devDependencies": {
+    "@rspress/core": "2.2.0",
+    "@rspress/plugin-typedoc": "2.2.0",
+    "@types/node": "26.6.12",
+    "flexsearch": "0.8.212",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  },
+  "dependencies": {
+    "phaser": "4.3.0"
+  }
+}

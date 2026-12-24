@@ -1,0 +1,166 @@
+# 线上部署运维手册（飞书登录 + 试玩台同规则管理员权限）
+
+当前生产部署（与试玩台同机、同域名子路径）：
+
+- 知识库首页：`https://wbgameshelf.dynv6.net/kb/`
+- 管理员后台：`https://wbgameshelf.dynv6.net/kb/admin`
+- 所在主机：试玩台主机 `172.31.0.231`（同时运行 `wanba-shelf.service`、`wanba-halo.service`、`caddy.service`）
+- 代码仓库：`https://github.com/siskosun/rill-dev-kb`（公开仓库，**任何密钥、飞书 `open_id` 白名单、会话签名密钥、Bearer token 都只存在于服务器 `/etc/rill-dev-kb.env`，绝不提交进仓库**）
+
+## 1. 架构与数据流
+
+```text
+浏览器 / AI Agent
+    │  HTTPS（内网 IP 白名单由 Caddy @outside 限定）
+    ▼
+Caddy (https://wbgameshelf.dynv6.net)
+    ├── @kbOauthCallback：path=/auth/callback 且带一次性 Cookie rill_kb_oauth_cb → 127.0.0.1:18120 (KB)
+    ├── @kbPath：path=/kb 或 /kb/*                              → 127.0.0.1:18120 (KB)
+    └── fallback handle                                         → 127.0.0.1:18000 (试玩台，原样不变)
+
+KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb）
+    ├── 飞书 OAuth + PKCE + 会话校验（server/auth.mjs）
+    ├── 读取静态构建产物：/opt/rill-dev-kb/current（symlink，指向 releases/<版本>）
+    └── 管理员保存（串行队列）：
+        applySavePayload 写源文件 → git add portal docs + commit → pull --rebase + push origin main
+        → node scripts/run-build.mjs（KB_BASE=/kb）→ 拷贝 releases/<新版本> → 原子替换 current symlink
+```
+
+- 网页（HTML）、每页 `.md`、`llms.txt`、`demos/` 全部来自 `current` 指向的已验证 release 目录，请求只读 release，不直接读构建中的工作目录。
+- 发布新版本通过原子替换 `current` symlink 完成，**KB 进程无需重启、试玩台与 Halo 完全不受影响**，用户下一次请求即看到新版本。
+- 保存只在后端校验通过后才执行；`AGENT_API_TOKEN` 仅允许读取静态内容，没有任何线上写权限。
+
+## 2. 与试玩台完全一致的鉴权与管理员权限规则
+
+| 项目 | 规则（与 `wanba-game-shelf` 对齐） |
+| --- | --- |
+| 登录方式 | 飞书自建应用 OAuth（复用试玩台应用 `FEISHU_APP_ID`/`FEISHU_APP_SECRET`/`FEISHU_TENANT_KEY`） |
+| OAuth 防护 | PKCE S256（`code_challenge`/`code_verifier`）、`state` 5 分钟有效且消费即删、回调一次性防重放、令牌接口 8s 超时、`redirect:'error'` |
+| 身份校验 | `user_info.code===0`、`tenant_key === FEISHU_TENANT_KEY`、`open_id` 非空、`name` 非空（截 80 字） |
+| 会话 Cookie | `rill_kb_session`：`HttpOnly; Secure; SameSite=Lax; Path=/kb`；值为 `token.HMAC-SHA256(token)`，服务端存 `tokenHash` |
+| 会话存储与期限 | `AUTH_SESSION_TTL_SECONDS`（生产 `28800`，上限 `86400`）；持久化在 `/var/lib/rill-dev-kb/sessions.json`（0600 原子写入），服务重启会话不丢；绑定 `KB_PUBLIC_ORIGIN` |
+| 登出 | `POST /kb/auth/logout`（CSRF 校验通过）清除当前飞书身份 `subjectHash` 下的**全部**会话（与试玩台一致） |
+| 客户端 IP 判定 | 仅当 socket 对端命中 `TRUSTED_PROXIES`（`127.0.0.1`）且 `X-Forwarded-Proto: https` 且 `X-Forwarded-For` 为单个合法 IP 并与 `X-Real-IP` 完全一致时采信，否则 IP 视为空（只读/拒绝） |
+| 读权限 | 登录的飞书员工（`ALLOWED_CIDRS` 内网/VPN 网段内；手机端也可阅读文档与试玩）；或持 `KB_AGENT_API_TOKEN` 的 Bearer 只读访问 |
+| `canWrite`（试玩台原始语义） | `allowedNetwork && !isMobile && isPcAllowed && Boolean(ip) && authenticated`；`isMobile` 由 `MOBILE_IPS`、`sec-ch-ua-mobile:?1`、手机 UA 正则判定；`isPcAllowed` 要求命中 `PC_IPS` |
+| **`isAdmin`（KB 写权限唯一门槛）** | 在 `canWrite` 为真基础上，要求 `session.openId` 在 **`ADMIN_FEISHU_IDS`**（从试玩台环境原样复制）内，且若 `ADMIN_IPS` 非空还要求 IP 命中 `ADMIN_IPS` |
+| CSRF 与来源校验 | 写请求必须 `Sec-Fetch-Site != cross-site`、`X-Wanba: admin`（登出为 `login`）、`Origin === KB_PUBLIC_ORIGIN`、`X-Wanba-CSRF` 与 session 中 token 做 `timingSafeEqual`、`Content-Type: application/json` |
+| 隐私最小化 | `/api/auth/session` 只返回 `name` 等必要字段，不向浏览器返回 `open_id`、`subjectHash` 或任何密钥 |
+
+### 回调地址为什么不改飞书后台也能用
+
+飞书应用安全设置里已登记了试玩台的 `https://wbgameshelf.dynv6.net/auth/callback`。
+
+- KB 登录（`/kb/auth/login`）把 `redirect_uri` 设为该地址，同时在 `Path=/auth/callback`、`Max-Age=300` 下写入一次性标记 Cookie `rill_kb_oauth_cb`（`HttpOnly; Secure; SameSite=Lax`）。
+- 飞书回跳 `/auth/callback` 时，Caddy 检查 `rill_kb_oauth_cb` Cookie：有则转给 KB（18120），无则照常转给试玩台（18000）。
+- 试玩台登录只写 `__Host-wb_auth_state`，永远不会带 `rill_kb_oauth_cb`，所以试玩台登录回调 100% 仍由试玩台处理。
+- KB 的 `state` Cookie（`rill_kb_auth_state`）同样 `Path=/auth/callback`，只在回调路径发送，不会进入试玩台其他请求；KB 回调处理完立即清除 state、next、marker 三个临时 Cookie。
+- 若用户手动带着过期标记 Cookie 访问 `/auth/callback` 且参数不属于 KB，KB 只会校验失败返回 400（或参数不属于试玩台时返回 400），不会创建任何会话。
+
+如果以后希望回调改成独立地址（如 `/kb/auth/callback`），需要在飞书开发者后台「安全设置 → 重定向 URL」中**新增**该 URL，再把服务器 `/etc/rill-dev-kb.env` 的 `KB_OAUTH_CALLBACK_PATH` 改为 `/kb/auth/callback` 并调整 Caddy（或直接依靠 `/kb/*` 路由透传，无需特殊 Cookie 匹配）。
+
+## 3. 主机目录与文件权限
+
+| 路径 | 属主 / 权限 | 说明 |
+| --- | --- | --- |
+| `/opt/rill-dev-kb/runtime/` | root（只读运行） | 官方 Node 22.23.4 Linux x64 运行时（不动试玩台 `/opt/wanba-shelf/node`） |
+| `/opt/rill-dev-kb/repo/` | `rill-kb:rill-kb` | 从 GitHub 克隆的工作仓库（`npm ci` 已执行），SSH origin 使用仓库专用 deploy key |
+| `/opt/rill-dev-kb/releases/<stamp>/` | `rill-kb:rill-kb` | 每次构建成功后的完整静态产物目录 |
+| `/opt/rill-dev-kb/current` | symlink | 当前线上版本指针（原子切换），KB 每次请求解析其目标 |
+| `/var/lib/rill-dev-kb/` | `rill-kb:rill-kb` `0700` | `HOME`、`.ssh/`（deploy key、known_hosts）、`sessions.json`（0600）、`publish-state.json`、`logs/` 构建日志、npm 缓存 |
+| `/etc/rill-dev-kb.env` | `root:rill-kb` `0640` | 全部运行环境变量与密钥（由服务器本地脚本从 `/etc/wanba-shelf.env` 复制飞书凭据/网段/管理员列表生成，密钥不出主机） |
+| `/etc/systemd/system/rill-dev-kb.service` | `root:root` `0644` | 参考仓库 `deploy/rill-dev-kb.service.example` |
+
+systemd 加固要点：`ProtectSystem=strict`、`ProtectHome=true`、`NoNewPrivileges=true`、`PrivateTmp=true`、`MemoryMax=1536M`、`ReadWritePaths=/opt/rill-dev-kb /var/lib/rill-dev-kb`，服务只绑定 `127.0.0.1:18120`（外部只能经 Caddy 内网白名单进入）。
+
+### deploy key 与自动推送
+
+- 服务器为 `rill-kb` 生成专用 ed25519 密钥对 `/var/lib/rill-dev-kb/.ssh/id_ed25519`（0600）。
+- 公钥通过 GitHub 仓库 Settings → Deploy keys 添加为 **`siskosun/rill-dev-kb` 专用读写 deploy key**（`allow write`），不绑定个人账号私钥、不访问其他仓库。
+- `GIT_SSH_COMMAND` 指定该私钥与独立 `known_hosts`（`/var/lib/rill-dev-kb/.ssh/known_hosts`，`StrictHostKeyChecking=accept-new`），放在 systemd drop-in 或环境配置中（不含密钥本体，可写 systemd unit）：
+
+```ini
+Environment=GIT_SSH_COMMAND=ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts -o StrictHostKeyChecking=accept-new
+```
+
+## 4. 日常运维命令（在 `172.31.0.231` 上执行）
+
+查看状态与日志：
+
+```bash
+systemctl status rill-dev-kb --no-pager
+journalctl -u rill-dev-kb -f
+ss -ltnp | grep 18120          # 应只看到 127.0.0.1:18120
+curl -s http://127.0.0.1:18120/api/health
+```
+
+查看 release 与回滚（回滚只切 symlink，秒级生效，无需重启进程）：
+
+```bash
+# 下列 KB_* 路径变量也可直接 systemctl show rill-dev-kb -p Environment 取得，这里显式写出避免依赖环境
+sudo -u rill-kb env \
+  KB_RELEASES_DIR=/opt/rill-dev-kb/releases \
+  KB_CURRENT_LINK=/opt/rill-dev-kb/current \
+  /opt/rill-dev-kb/runtime/bin/node /opt/rill-dev-kb/repo/scripts/publish-release.mjs --list
+
+# 回退到上一个非当前版本
+sudo -u rill-kb env KB_RELEASES_DIR=/opt/rill-dev-kb/releases KB_CURRENT_LINK=/opt/rill-dev-kb/current \
+  /opt/rill-dev-kb/runtime/bin/node /opt/rill-dev-kb/repo/scripts/publish-release.mjs --rollback-latest
+
+# 或指定版本回滚（initial 为初始上线版本，永远保留）
+sudo -u rill-kb env KB_RELEASES_DIR=/opt/rill-dev-kb/releases KB_CURRENT_LINK=/opt/rill-dev-kb/current \
+  /opt/rill-dev-kb/runtime/bin/node /opt/rill-dev-kb/repo/scripts/publish-release.mjs --rollback-to initial
+```
+
+把外部（Agent 直接 push 到 GitHub `main`）的更新同步到线上：
+
+```bash
+cd /opt/rill-dev-kb/repo
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
+  GIT_SSH_COMMAND='ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts -o StrictHostKeyChecking=accept-new' \
+  PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  git pull --rebase origin main
+
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
+  PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  KB_REPO_DIR=/opt/rill-dev-kb/repo \
+  KB_RELEASES_DIR=/opt/rill-dev-kb/releases \
+  KB_CURRENT_LINK=/opt/rill-dev-kb/current \
+  KB_BASE_PATH=/kb \
+  KB_NODE_BIN=/opt/rill-dev-kb/runtime/bin/node \
+  /opt/rill-dev-kb/runtime/bin/node scripts/publish-release.mjs
+```
+
+> 如果线上仓库有管理员刚通过网页保存并提交、但 push 尚未完成的本地 commit，`git pull --rebase origin main` 会先把它们变基到最新远端之上；若发生冲突，先 `git rebase --abort` 再联系维护者处理，不要 `git reset --hard` 丢弃管理员的网页修改。
+
+代码版本升级（仓库代码变更，非内容修改）：
+
+```bash
+cd /opt/rill-dev-kb/repo
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  GIT_SSH_COMMAND='ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts' \
+  git pull --ff-only origin main
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb NPM_CONFIG_CACHE=/var/lib/rill-dev-kb/.npm \
+  PATH=/opt/rill-dev-kb/runtime/bin:/usr/local/bin:/usr/bin:/bin \
+  /opt/rill-dev-kb/runtime/bin/npm ci --prefix /opt/rill-dev-kb/repo
+sudo systemctl restart rill-dev-kb
+# 代码里含前端/构建改动时，同步执行上面的 publish-release.mjs 构建发布一次
+```
+
+Caddy 配置变更安全流程（不影响试玩台和 Halo）：
+
+1. 先备份：`sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak-rillkb-$(date +%Y%m%d%H%M%S)`
+2. 编辑 `https://wbgameshelf.dynv6.net` 块，把原 `reverse_proxy 127.0.0.1:18000 { ... }` 替换为 `deploy/caddy-wbgameshelf-kb.conf.example` 中的 handle 结构（保持 `@outside` 内网拦截和 `tls` 配置不变）。
+3. 验证语法与路由树：`sudo /usr/local/bin/caddy validate --config /etc/caddy/Caddyfile`
+4. 优雅重载（不中断现有连接）：`sudo systemctl reload caddy`
+5. 立即回归检查：
+   - `curl -s -o /dev/null -w '%{http_code}\n' https://wbgameshelf.dynv6.net/` → 与改动前一致
+   - `curl -s -o /dev/null -w '%{http_code}\n' https://wbgameshelf.dynv6.net/auth/login` → 302 到飞书（试玩台登录未受影响）
+   - `curl -s -o /dev/null -w '%{http_code}\n' https://wbgameshelf.dynv6.net/kb/auth/login` → 302，`Location` 中 `redirect_uri` 为 `https%3A%2F%2Fwbgameshelf.dynv6.net%2Fauth%2Fcallback`
+   - 不带 Cookie 请求 `/auth/callback` → 仍落到试玩台
+6. 若任何异常：恢复第 1 步备份并再次 `systemctl reload caddy`。
+
+## 5. 本地与 CI 测试
+
+- `npm test`：含飞书 OAuth/PKCE、重放、跨租户拒绝、会话持久化、管理员矩阵（手机/非 PC 网段/公网/`ADMIN_IPS`/XFF 伪造）、CSRF/Origin 拦截、登出全清、Git 提交隔离、Bearer 与路径穿越的离线测试。
+- `npm run test:e2e:live`：起临时仓库副本 + 本地 Git bare 远端 + 模拟飞书 HTTP 服务 + 模拟 Caddy（Cookie 分流回调）+ 独立 `kb-server.mjs` 子进程，用真实 Chrome 验证登录、搜索、Phaser 试玩、两次真实构建发布切换 symlink、权限拒绝、登出和 CSP 零报错；报告写入 `verification/live-server-e2e-report.json`。

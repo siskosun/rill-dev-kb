@@ -1,0 +1,29 @@
+[Unit]
+Description=Rill Dev Knowledge Base (Feishu OAuth + Admin Editor + Rspress)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rill-kb
+Group=rill-kb
+WorkingDirectory=/opt/rill-dev-kb/repo
+EnvironmentFile=/etc/rill-dev-kb.env
+Environment=HOME=/var/lib/rill-dev-kb
+Environment=PATH=/opt/rill-dev-kb/runtime/bin:/usr/local/bin:/usr/bin:/bin
+Environment=NPM_CONFIG_CACHE=/var/lib/rill-dev-kb/.npm
+ExecStart=/opt/rill-dev-kb/runtime/bin/node server/kb-server.mjs
+Restart=on-failure
+RestartSec=5
+MemoryMax=1536M
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/rill-dev-kb /var/lib/rill-dev-kb
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

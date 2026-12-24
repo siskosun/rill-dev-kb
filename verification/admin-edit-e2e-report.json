@@ -1,0 +1,86 @@
+{
+  "nodeVersion": "v26.10.0",
+  "checks": [
+    {
+      "name": "写入桥拒绝非回环 Origin 的跨站请求（防 CSRF）",
+      "pass": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "写入桥拒绝缺少 X-Rill-Editor 自定义头的 POST",
+      "pass": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "写入桥拒绝 javascript: 伪协议外链",
+      "pass": true,
+      "detail": {
+        "status": 400
+      }
+    },
+    {
+      "name": "主页按分组渲染 PandaWiki 风格卡片",
+      "pass": true
+    },
+    {
+      "name": "主页左侧目录树包含页面与外链目录项",
+      "pass": true
+    },
+    {
+      "name": "管理页自动检测到本地写入桥（4175）",
+      "pass": true
+    },
+    {
+      "name": "原生 HTML5 约束在提交前拦截 javascript: 非法协议且不入库",
+      "pass": true,
+      "detail": {
+        "nativeInvalid": true,
+        "stillOpen": true
+      }
+    },
+    {
+      "name": "外链已通过写入桥真实写入 portal/catalog.json",
+      "pass": true
+    },
+    {
+      "name": "新增外部链接已同步出现在左侧目录树",
+      "pass": true
+    },
+    {
+      "name": "新建页面已写入 docs/v1/guide/e2e-temp-page.md 源文件",
+      "pass": true
+    },
+    {
+      "name": "源 Markdown 文件包含输入的正文",
+      "pass": true
+    },
+    {
+      "name": "新页面已出现在左侧目录树并可正常打开渲染",
+      "pass": true
+    },
+    {
+      "name": "编辑已有页面时正文从磁盘源文件无损回填",
+      "pass": true
+    },
+    {
+      "name": "编辑保存后磁盘 Markdown 标题同步更新",
+      "pass": true
+    },
+    {
+      "name": "Agent 通过 portal.mjs CLI 添加外链成功且通过一致性 check",
+      "pass": true
+    },
+    {
+      "name": "编辑全流程浏览器零未捕获 JS 异常",
+      "pass": true,
+      "detail": {
+        "pageErrors": []
+      }
+    }
+  ],
+  "restoredCleanly": true
+}

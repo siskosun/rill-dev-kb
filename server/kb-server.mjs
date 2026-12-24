@@ -1,0 +1,862 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import {
+  CB_MARKER_COOKIE_NAME,
+  SESSION_COOKIE_NAME,
+  createAuthService,
+  loadKbConfig,
+  safeEqual,
+} from './auth.mjs';
+import { applySavePayload, loadCatalog, readPageForEditor } from '../scripts/portal-store.ts';
+
+const CSP_VALUE = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self'",
+  "worker-src 'self' blob:",
+  "frame-src 'self'",
+  "child-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'self'",
+  "form-action 'self' https://accounts.feishu.cn",
+].join('; ');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.mdx': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+  '.xml': 'application/xml; charset=utf-8',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+};
+
+function sendJson(res, status, body, extraHeaders = {}) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  for (const [k, v] of Object.entries(extraHeaders)) res.setHeader(k, v);
+  res.end(JSON.stringify(body));
+}
+
+function sendText(res, status, text) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(text);
+}
+
+function applySecurityHeaders(res, publicOrigin) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', CSP_VALUE);
+  if (publicOrigin.startsWith('https://')) {
+    res.setHeader('Strict-Transport-Security', 'max-age=86400');
+  }
+}
+
+function readJsonBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let tooLarge = false;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        tooLarge = true;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (tooLarge) {
+        reject(Object.assign(new Error(`请求体超过 ${Math.floor(maxBytes / 1024)}KB 上限`), { statusCode: 413 }));
+        return;
+      }
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        const parsed = raw ? JSON.parse(raw) : {};
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          reject(Object.assign(new Error('请求体必须是 JSON 对象'), { statusCode: 400 }));
+          return;
+        }
+        resolve(parsed);
+      } catch {
+        reject(Object.assign(new Error('请求体不是合法的 JSON'), { statusCode: 400 }));
+      }
+    });
+    req.on('error', (err) => reject(err));
+  });
+}
+
+function runChild(command, args, { cwd, env, timeoutMs, maxBufferBytes = 4 * 1024 * 1024 }) {
+  return new Promise((resolve) => {
+    const startedAt = Date.now();
+    let child;
+    try {
+      child = spawn(command, args, {
+        cwd,
+        env,
+        shell: false,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+      });
+    } catch (error) {
+      resolve({
+        code: -1,
+        stdout: '',
+        stderr: error instanceof Error ? error.message : String(error),
+        durationMs: Date.now() - startedAt,
+      });
+      return;
+    }
+
+    let outLen = 0;
+    let errLen = 0;
+    const outChunks = [];
+    const errChunks = [];
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // 进程可能已退出
+      }
+    }, timeoutMs);
+
+    child.stdout.on('data', (d) => {
+      const buf = Buffer.from(d);
+      outLen += buf.length;
+      if (outLen <= maxBufferBytes) outChunks.push(buf);
+    });
+    child.stderr.on('data', (d) => {
+      const buf = Buffer.from(d);
+      errLen += buf.length;
+      if (errLen <= maxBufferBytes) errChunks.push(buf);
+    });
+    child.on('error', (err) => {
+      errChunks.push(Buffer.from(String(err.message || err)));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({
+        code: timedOut ? -2 : code === null ? -1 : code,
+        stdout: Buffer.concat(outChunks).toString('utf8'),
+        stderr: Buffer.concat(errChunks).toString('utf8'),
+        durationMs: Date.now() - startedAt,
+        timedOut,
+      });
+    });
+  });
+}
+
+function tailText(text, maxChars = 6000) {
+  const s = String(text || '').trim();
+  return s.length > maxChars ? s.slice(s.length - maxChars) : s;
+}
+
+function sanitizeGitIdentityName(raw) {
+  const s = String(raw || '')
+    .replace(/[\r\n<>]/g, '')
+    .trim()
+    .slice(0, 50);
+  return s || 'KB Editor';
+}
+
+function switchSymlinkAtomic(currentLink, targetAbs) {
+  const parent = path.dirname(currentLink);
+  fs.mkdirSync(parent, { recursive: true });
+  const tmpLink = path.join(parent, `.current-tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+  try {
+    fs.lstatSync(tmpLink);
+    fs.unlinkSync(tmpLink);
+  } catch {
+    // 不存在
+  }
+  if (process.platform === 'win32') {
+    fs.symlinkSync(targetAbs, tmpLink, 'junction');
+    try {
+      fs.lstatSync(currentLink);
+      fs.unlinkSync(currentLink);
+    } catch (error) {
+      if (error && error.code !== 'ENOENT') throw error;
+    }
+    fs.renameSync(tmpLink, currentLink);
+  } else {
+    fs.symlinkSync(targetAbs, tmpLink, 'dir');
+    fs.renameSync(tmpLink, currentLink);
+  }
+}
+
+function resolveCurrentReleaseDir(config) {
+  try {
+    const real = fs.realpathSync(config.currentLink);
+    if (fs.existsSync(path.join(real, 'index.html'))) return real;
+  } catch {
+    // current 不存在时尝试 initial
+  }
+  const initialDir = path.join(config.releasesDir, 'initial');
+  if (fs.existsSync(path.join(initialDir, 'index.html'))) return fs.realpathSync(initialDir);
+  return null;
+}
+
+function pruneOldReleases(config, keepName) {
+  const keepCount = Math.max(1, Number(config.keepReleases) || 5);
+  let entries;
+  try {
+    entries = fs.readdirSync(config.releasesDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  let currentBase = '';
+  try {
+    currentBase = path.basename(fs.realpathSync(config.currentLink));
+  } catch {
+    currentBase = keepName;
+  }
+  const candidates = entries
+    .filter((e) => e.isDirectory() && !e.name.startsWith('.') && /^[a-zA-Z0-9_-]+$/.test(e.name))
+    .map((e) => e.name)
+    .sort()
+    .reverse();
+  const keepSet = new Set([currentBase, keepName, ...candidates.slice(0, keepCount)]);
+  for (const name of candidates) {
+    if (keepSet.has(name) || name === 'initial') continue;
+    const abs = path.join(config.releasesDir, name);
+    if (path.dirname(abs) !== path.resolve(config.releasesDir)) continue;
+    try {
+      fs.rmSync(abs, { recursive: true, force: true });
+    } catch (error) {
+      console.warn('[rill-kb] 清理旧 release 失败:', name, error instanceof Error ? error.message : String(error));
+    }
+  }
+}
+
+function createFixedWindowLimiter(now) {
+  const buckets = new Map();
+  return function allow(key, max, windowMs) {
+    const t = now();
+    let b = buckets.get(key);
+    if (!b || t >= b.resetAt) {
+      b = { count: 0, resetAt: t + windowMs };
+      buckets.set(key, b);
+    }
+    b.count += 1;
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets) if (t >= v.resetAt) buckets.delete(k);
+    }
+    return b.count <= max;
+  };
+}
+
+export function createKbServer(options) {
+  const config = options.config || loadKbConfig(process.env);
+  const auth = options.auth || createAuthService(config, { fetchImpl: options.fetchImpl, now: options.now });
+  const now = options.now || (() => Date.now());
+  const rateAllow = createFixedWindowLimiter(now);
+
+  fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(path.join(config.dataDir, 'logs'), { recursive: true, mode: 0o700 });
+
+  let saveChain = Promise.resolve();
+  let lastPublish = null;
+  const stateFile = path.join(config.dataDir, 'publish-state.json');
+  try {
+    if (fs.existsSync(stateFile)) lastPublish = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  } catch {
+    lastPublish = null;
+  }
+
+  const enqueueSave = (fn) => {
+    const next = saveChain.then(fn, fn);
+    saveChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  };
+
+  async function runGit(args, extraEnv = {}) {
+    const env = {
+      ...process.env,
+      GIT_TERMINAL_PROMPT: '0',
+      ...extraEnv,
+    };
+    const fullArgs = ['-c', `safe.directory=${config.repoDir}`, ...args];
+    const res = await runChild(config.gitBin, fullArgs, {
+      cwd: config.repoDir,
+      env,
+      timeoutMs: 120_000,
+    });
+    if (res.code !== 0) {
+      throw new Error(`git ${args[0]} 失败（退出码 ${res.code}）：${tailText(res.stderr || res.stdout, 800)}`);
+    }
+    return res;
+  }
+
+  async function performSave(payload, session) {
+    const saved = applySavePayload(payload, config.repoDir);
+    const warnings = [];
+    const gitInfo = { committed: false, commitSha: '', pushed: false };
+    const hasGitDir = fs.existsSync(path.join(config.repoDir, '.git'));
+
+    if (config.gitAutoCommit && hasGitDir) {
+      const actorName = sanitizeGitIdentityName(session?.name || 'Agent');
+      const gitIdentity = {
+        GIT_AUTHOR_NAME: actorName,
+        GIT_COMMITTER_NAME: actorName,
+        GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
+        GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
+      };
+      await runGit(['add', '--', 'portal', 'docs'], gitIdentity);
+      const staged = (await runGit(['diff', '--cached', '--name-only'], gitIdentity)).stdout
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const disallowed = staged.filter(
+        (p) =>
+          !(
+            p.startsWith('portal/') ||
+            (p.startsWith('docs/') &&
+              !p.startsWith('docs/v1/api/') &&
+              !p.startsWith('docs/v2/api/') &&
+              !p.startsWith('docs/public/'))
+          ),
+      );
+      if (disallowed.length) {
+        await runGit(['reset', '-q', '--', ...disallowed], gitIdentity).catch(() => {});
+        throw new Error(`安全检查拒绝提交非知识源文件: ${disallowed.join(', ')}`);
+      }
+      const hasStagedChanges = staged.length > 0;
+      if (hasStagedChanges) {
+        const safeTitle = String(saved.item?.title || '').replace(/[\r\n"]/g, ' ').slice(0, 40);
+        const msg = `docs(kb): ${saved.kind} "${safeTitle}" via web by ${actorName}`;
+        await runGit(['-c', `user.name=${actorName}`, '-c', 'user.email=kb-editor@rill-dev-kb.local', 'commit', '-m', msg], gitIdentity);
+        gitInfo.committed = true;
+        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+      } else {
+        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+      }
+
+      if (config.gitPush && hasStagedChanges) {
+        const trySyncPush = async () => {
+          await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
+          await runGit(['push', 'origin', config.gitBranch], gitIdentity);
+        };
+        try {
+          await trySyncPush();
+          gitInfo.pushed = true;
+        } catch (err1) {
+          await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
+          try {
+            await trySyncPush();
+            gitInfo.pushed = true;
+          } catch (err2) {
+            warnings.push(`GitHub 推送未完成（本地已保存${gitInfo.committed ? '并提交' : ''}）：${err2 instanceof Error ? err2.message : String(err2)}`);
+            gitInfo.pushed = false;
+          }
+        }
+        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+      }
+    } else if (config.gitAutoCommit && !hasGitDir) {
+      warnings.push('仓库目录尚无 .git，已写入源文件但未执行 git commit');
+    }
+
+    let releaseName = '';
+    let buildDurationMs = 0;
+    if (config.autoBuild) {
+      const buildEnv = {
+        ...process.env,
+        PATH: `${path.dirname(config.nodeBin)}${path.delimiter}${process.env.PATH || ''}`,
+        KB_BASE: config.basePath || '/',
+        RSPRESS_PERSISTENT_CACHE: 'false',
+        NODE_OPTIONS: '--max-old-space-size=1024',
+      };
+      const build = await runChild(config.nodeBin, [path.join(config.repoDir, 'scripts', 'run-build.mjs')], {
+        cwd: config.repoDir,
+        env: buildEnv,
+        timeoutMs: config.buildTimeoutMs,
+      });
+      buildDurationMs = build.durationMs;
+
+      const logStamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const logFile = path.join(config.dataDir, 'logs', `build-${logStamp}.log`);
+      const logText = `$ build run-build.mjs (code=${build.code}, ${build.durationMs}ms)\n${build.stdout}\n--- STDERR ---\n${build.stderr}\n`;
+      try {
+        fs.writeFileSync(logFile, logText, { encoding: 'utf8', mode: 0o600 });
+      } catch {
+        // 日志写失败不影响结果判断
+      }
+
+      if (build.code !== 0) {
+        return {
+          httpStatus: 500,
+          body: {
+            ok: false,
+            savedToGit: true,
+            gitCommitted: gitInfo.committed,
+            gitPushed: gitInfo.pushed,
+            published: false,
+            item: saved.item,
+            route: saved.route,
+            writtenFiles: saved.writtenFiles,
+            catalog: saved.catalog,
+            warnings,
+            error: `源文件已写入仓库${gitInfo.committed ? '并提交 Git' : ''}，但构建未通过，线上仍显示上一版本。`,
+            buildLogTail: tailText(`${build.stderr}\n${build.stdout}`, 5000),
+            buildLogName: path.basename(logFile),
+          },
+        };
+      }
+
+      const stamp = `${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
+      releaseName = stamp;
+      const outDirName = config.basePath ? 'doc_build_subpath' : 'doc_build';
+      const srcOut = path.join(config.repoDir, outDirName);
+      const stagingDir = path.join(config.releasesDir, `.staging-${stamp}`);
+      const finalReleaseDir = path.join(config.releasesDir, stamp);
+      fs.mkdirSync(config.releasesDir, { recursive: true });
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      fs.cpSync(srcOut, stagingDir, { recursive: true });
+      fs.renameSync(stagingDir, finalReleaseDir);
+      switchSymlinkAtomic(config.currentLink, finalReleaseDir);
+      pruneOldReleases(config, stamp);
+
+      lastPublish = {
+        release: releaseName,
+        at: new Date().toISOString(),
+        by: session?.name || 'Agent',
+        gitCommitSha: gitInfo.commitSha,
+        gitPushed: gitInfo.pushed,
+        buildDurationMs,
+      };
+      try {
+        fs.writeFileSync(stateFile, JSON.stringify(lastPublish, null, 2), { encoding: 'utf8', mode: 0o600 });
+      } catch {
+        // 忽略状态文件写入失败
+      }
+    }
+
+    const publishText = config.autoBuild
+      ? `已自动构建并发布新版本（release ${releaseName}，无需重启服务）`
+      : '已写入源文件（当前配置未开启自动构建发布）';
+    const gitText = gitInfo.committed
+      ? gitInfo.pushed
+        ? `，已提交并推送到远端 Git 仓库（${gitInfo.commitSha.slice(0, 8)}）`
+        : config.gitPush
+          ? '，已提交到本机 Git（推送 GitHub 未完成，详见提示）'
+          : '，已提交到本机 Git'
+      : '';
+    return {
+      httpStatus: 200,
+      body: {
+        ok: true,
+        ...saved,
+        savedToGit: true,
+        gitCommitted: gitInfo.committed,
+        gitCommitSha: gitInfo.commitSha,
+        gitPushed: gitInfo.pushed,
+        published: config.autoBuild,
+        release: releaseName,
+        buildDurationMs,
+        warnings,
+        message: `保存成功${gitText}。${publishText}。`,
+      },
+    };
+  }
+
+  function serveStaticFile(req, res, absPath, mimeType, cacheControl) {
+    const stat = fs.statSync(absPath);
+    res.statusCode = 200;
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Cache-Control', cacheControl);
+    res.setHeader('Vary', 'Cookie');
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    const stream = fs.createReadStream(absPath);
+    stream.on('error', () => {
+      if (!res.headersSent) res.statusCode = 500;
+      res.end();
+    });
+    stream.pipe(res);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    applySecurityHeaders(res, config.publicOrigin);
+
+    let url;
+    try {
+      url = new URL(req.url || '/', 'http://localhost');
+    } catch {
+      sendText(res, 400, 'Bad Request');
+      return;
+    }
+
+    let rawPath;
+    try {
+      rawPath = decodeURIComponent(url.pathname);
+    } catch {
+      sendJson(res, 400, { ok: false, error: 'URL 编码不合法' });
+      return;
+    }
+
+    const base = config.basePath;
+    const session = auth.authenticateRequest(req);
+    req.__kbSession = session;
+    const client = auth.classifyClient(req, session);
+
+    try {
+      if (rawPath === '/' && base) {
+        res.statusCode = 302;
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Location', `${base}/`);
+        res.end();
+        return;
+      }
+
+      let rel = null;
+      if (!base) {
+        rel = rawPath.startsWith('/') ? rawPath : `/${rawPath}`;
+      } else if (rawPath === base || rawPath === `${base}/`) {
+        rel = '/';
+      } else if (rawPath.startsWith(`${base}/`)) {
+        rel = rawPath.slice(base.length);
+      }
+
+      const isCallbackRequest =
+        req.method === 'GET' && (rawPath === config.oauthCallbackPath || (rel !== null && rel === '/auth/callback'));
+
+      if (rawPath === '/api/health' || (rel !== null && rel === '/api/health')) {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { ok: true, service: 'rill-dev-kb', mode: 'live' });
+          return;
+        }
+      }
+
+      if (rel !== null && rel === '/auth/login') {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+          return;
+        }
+        if (!client.allowedNetwork) {
+          sendText(res, 403, '仅限公司内网或 VPN 访问');
+          return;
+        }
+        if (!rateAllow(`login:${client.ip || req.socket.remoteAddress}`, 30, 300_000)) {
+          sendText(res, 429, '登录请求过于频繁，请稍后再试');
+          return;
+        }
+        auth.beginLogin(req, res, url);
+        return;
+      }
+
+      if (isCallbackRequest) {
+        if (!client.allowedNetwork) {
+          sendText(res, 403, '仅限公司内网或 VPN 访问');
+          return;
+        }
+        await auth.completeLogin(req, res, url.searchParams);
+        return;
+      }
+
+      if (rel !== null && rel === '/auth/logout') {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+          return;
+        }
+        const err = auth.checkMutationOrigin(req, config.publicOrigin, 'login', session);
+        if (err) {
+          sendJson(res, 403, { ok: false, error: err });
+          return;
+        }
+        auth.logout(req, res, session);
+        return;
+      }
+
+      if (rel !== null && (rel === '/api/auth/session' || rel === '/auth/session')) {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+          return;
+        }
+        const blockReason = session ? auth.getWriteBlockedReason(client, session) : auth.getWriteBlockedReason(client, null);
+        sendJson(res, 200, {
+          ok: true,
+          mode: 'live',
+          authRequired: config.authMode === 'feishu',
+          authenticated: config.authMode === 'feishu' ? Boolean(session) : true,
+          user: session ? { name: session.name } : null,
+          isAdmin: client.isAdmin,
+          canWrite: client.isAdmin,
+          canAccessPc: client.canWrite,
+          csrfToken: session ? session.csrfToken : '',
+          expiresAt: session ? session.expiresAt : null,
+          writeBlockedReason: blockReason,
+          sessionCookiePath: base || '/',
+          sessionCookieName: SESSION_COOKIE_NAME,
+          callbackMarkerCookieName: CB_MARKER_COOKIE_NAME,
+        });
+        return;
+      }
+
+      if (rel !== null && (rel.startsWith('/api/admin/') || rel === '/api/save')) {
+        if (!client.allowedNetwork) {
+          sendJson(res, 403, { ok: false, error: '仅限公司内网或 VPN 访问' });
+          return;
+        }
+        if (config.authMode === 'feishu' && !session) {
+          sendJson(res, 401, { ok: false, error: '请先登录飞书' });
+          return;
+        }
+        if (!client.isAdmin) {
+          sendJson(res, 403, { ok: false, error: auth.getWriteBlockedReason(client, session) || '仅管理员可操作' });
+          return;
+        }
+
+        if (req.method === 'GET' && rel === '/api/admin/portal') {
+          if (req.headers['sec-fetch-site'] === 'cross-site') {
+            sendJson(res, 403, { ok: false, error: '禁止跨站读取' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, catalog: loadCatalog(config.repoDir) });
+          return;
+        }
+
+        if (req.method === 'GET' && rel === '/api/admin/page') {
+          if (req.headers['sec-fetch-site'] === 'cross-site') {
+            sendJson(res, 403, { ok: false, error: '禁止跨站读取' });
+            return;
+          }
+          if (req.headers['x-wanba'] !== 'admin') {
+            sendJson(res, 403, { ok: false, error: '请在站内界面操作' });
+            return;
+          }
+          try {
+            const data = readPageForEditor(
+              String(url.searchParams.get('group') || ''),
+              String(url.searchParams.get('slug') || ''),
+              config.repoDir,
+            );
+            sendJson(res, 200, { ok: true, page: data });
+          } catch (error) {
+            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+
+        if (req.method === 'GET' && rel === '/api/admin/status') {
+          sendJson(res, 200, {
+            ok: true,
+            currentRelease: (() => {
+              try {
+                return path.basename(fs.realpathSync(config.currentLink));
+              } catch {
+                return '';
+              }
+            })(),
+            lastPublish,
+            uptimeSeconds: Math.floor(process.uptime()),
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && (rel === '/api/admin/save' || rel === '/api/save')) {
+          const err = auth.checkMutationOrigin(req, config.publicOrigin, 'admin', session);
+          if (err) {
+            sendJson(res, 403, { ok: false, error: err });
+            return;
+          }
+          if (!rateAllow(`save:${session?.subjectHash || client.ip}`, 20, 600_000)) {
+            sendJson(res, 429, { ok: false, error: '保存操作过于频繁，请稍后再试' });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          try {
+            const outcome = await enqueueSave(() => performSave(payload, session));
+            sendJson(res, outcome.httpStatus, outcome.body);
+          } catch (error) {
+            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+
+        sendJson(res, 404, { ok: false, error: '接口不存在' });
+        return;
+      }
+
+      if (rel === null) {
+        sendText(res, 404, 'Not Found');
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD');
+        sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+        return;
+      }
+
+      if (!client.allowedNetwork) {
+        sendText(res, 403, '仅限公司内网或 VPN 访问');
+        return;
+      }
+
+      let agentAuthorized = false;
+      const authorization = String(req.headers.authorization || '');
+      if (authorization) {
+        if (config.agentApiToken && safeEqual(authorization, `Bearer ${config.agentApiToken}`)) {
+          agentAuthorized = true;
+        } else {
+          sendJson(res, 401, { ok: false, error: '无效的 Bearer token' }, { 'WWW-Authenticate': 'Bearer' });
+          return;
+        }
+      }
+
+      if (!agentAuthorized && config.authMode === 'feishu' && !session) {
+        const accept = String(req.headers.accept || '');
+        const ext = path.posix.extname(rel);
+        const isPageRequest = accept.includes('text/html') || ext === '' || ext === '.html' || ext === '.md';
+        if (isPageRequest) {
+          const nextTarget = `${rawPath}${url.search}`;
+          res.statusCode = 302;
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('Location', `${base}/auth/login?next=${encodeURIComponent(nextTarget)}`);
+          res.end();
+        } else {
+          sendJson(res, 401, { ok: false, error: '请先登录飞书' });
+        }
+        return;
+      }
+
+      if (rawPath.includes('\\') || rawPath.includes('\0')) {
+        sendText(res, 400, 'Bad Request');
+        return;
+      }
+      const segments = rel.split('/').filter(Boolean);
+      if (segments.some((seg) => seg === '..' || seg.startsWith('.'))) {
+        sendText(res, 404, 'Not Found');
+        return;
+      }
+
+      const releaseDir = resolveCurrentReleaseDir(config);
+      if (!releaseDir) {
+        sendText(res, 503, '知识库尚未发布可用版本');
+        return;
+      }
+      const releaseRoot = fs.realpathSync(releaseDir);
+      const cleanRel = rel.replace(/^\/+/, '');
+      let candidates;
+      if (cleanRel === '') {
+        candidates = ['index.html'];
+      } else if (cleanRel.endsWith('/')) {
+        candidates = [`${cleanRel}index.html`];
+      } else if (path.posix.extname(cleanRel)) {
+        candidates = [cleanRel];
+      } else {
+        candidates = [`${cleanRel}.html`, `${cleanRel}/index.html`];
+      }
+
+      for (const candidate of candidates) {
+        const abs = path.resolve(releaseRoot, candidate);
+        if (abs !== releaseRoot && !abs.startsWith(releaseRoot + path.sep)) continue;
+        let stat;
+        try {
+          stat = fs.statSync(abs);
+        } catch {
+          continue;
+        }
+        if (!stat.isFile()) continue;
+        let realFile;
+        try {
+          realFile = fs.realpathSync(abs);
+        } catch {
+          continue;
+        }
+        if (!realFile.startsWith(releaseRoot + path.sep)) continue;
+
+        const ext = path.extname(candidate).toLowerCase();
+        const mime = MIME_TYPES[ext] || 'application/octet-stream';
+        const isHtml = ext === '.html' || ext === '.htm';
+        const isMdOrMeta = ext === '.md' || ext === '.txt' || ext === '.json' || ext === '.xml' || cleanRel.startsWith('api/');
+        const isStaticAsset = cleanRel.startsWith('static/') || cleanRel.startsWith('demos/') && ext !== '.html';
+        const cacheControl = isHtml || isMdOrMeta
+          ? 'private, no-store'
+          : isStaticAsset
+            ? 'private, max-age=31536000, immutable'
+            : 'private, max-age=3600';
+        serveStaticFile(req, res, realFile, mime, cacheControl);
+        return;
+      }
+
+      const wantsJson = String(req.headers.accept || '').includes('application/json');
+      if (wantsJson) sendJson(res, 404, { ok: false, error: '页面不存在' });
+      else sendText(res, 404, '页面不存在');
+    } catch (error) {
+      console.error('[rill-kb] 请求处理异常:', error instanceof Error ? error.stack || error.message : String(error));
+      if (!res.headersSent) {
+        sendJson(res, 500, { ok: false, error: '服务器内部错误' });
+      } else {
+        res.end();
+      }
+    }
+  });
+
+  server.requestTimeout = 15 * 60_000;
+  server.headersTimeout = 60_000;
+  server.keepAliveTimeout = 65_000;
+
+  return { server, config, auth };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+if (isMain) {
+  const config = loadKbConfig(process.env);
+  const { server } = createKbServer({ config });
+  server.listen(config.port, config.host, () => {
+    console.log(
+      `[rill-dev-kb] 已启动 http://${config.host}:${config.port}${config.basePath || '/'} ` +
+        `(publicOrigin=${config.publicOrigin}, authMode=${config.authMode}, adminCount=${config.adminFeishuIds.length}, repo=${config.repoDir})`,
+    );
+  });
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}

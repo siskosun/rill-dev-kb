@@ -1,0 +1,134 @@
+{
+  "site": {
+    "icon": "📘",
+    "title": "Rill 开发知识库",
+    "subtitle": "Phaser 4 + TypeScript · 人机共用研发知识库",
+    "summary": "汇总 Rill（Phaser 4 + TypeScript）技术文档、游戏模板规范、可复用组件 API、可试玩案例与常用外部链接。所有正式内容由 Git 仓库统一管理，AI Agent 与管理员通过同一份源文件编辑维护。"
+  },
+  "groups": [
+    {
+      "id": "guide",
+      "title": "开发指南",
+      "icon": "📁",
+      "dir": "guide",
+      "showOnHome": true,
+      "items": [
+        {
+          "type": "page",
+          "slug": "getting-started",
+          "file": "guide/getting-started.mdx",
+          "route": "/guide/getting-started",
+          "title": "快速上手",
+          "emoji": "🚀",
+          "summary": "工程环境要求、目录结构、构建与完整门禁命令，以及文档引用源码的约定。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T09:30:00.000Z"
+        },
+        {
+          "type": "page",
+          "slug": "templates",
+          "file": "guide/templates.mdx",
+          "route": "/guide/templates",
+          "title": "游戏模板规范",
+          "emoji": "🧱",
+          "summary": "游戏骨架模板的目录、frontmatter 元数据字段与自动构建验证门禁。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T09:30:00.000Z"
+        },
+        {
+          "type": "page",
+          "slug": "performance",
+          "file": "guide/performance.md",
+          "route": "/guide/performance",
+          "title": "性能优化与 GC 抖动治理",
+          "emoji": "⚡",
+          "summary": "Phaser 弹幕游戏的 GC 抖动来源、对象池容量规划、碰撞检测开销与主线程切分。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T08:40:00.000Z"
+        },
+        {
+          "type": "page",
+          "slug": "skills",
+          "file": "guide/skills.md",
+          "route": "/guide/skills",
+          "title": "AGENTS.md 与 Skills",
+          "emoji": "🤖",
+          "summary": "AI Agent 如何发现项目规则与 Skills，跨宿主目录约定与同步校验规则。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T09:30:00.000Z"
+        },
+        {
+          "type": "page",
+          "slug": "editing",
+          "file": "guide/editing.md",
+          "route": "/guide/editing",
+          "title": "如何编辑知识库",
+          "emoji": "📝",
+          "summary": "AI Agent 用 CLI/Skill、管理员在网页 /admin 编辑正文与外部链接的方法，以及三种落盘模式与一致性门禁。",
+          "createdAt": "2026-12-24T09:47:44.423Z",
+          "updatedAt": "2026-12-24T09:47:44.423Z"
+        }
+      ]
+    },
+    {
+      "id": "components",
+      "title": "组件与示例",
+      "icon": "🧩",
+      "dir": "components",
+      "showOnHome": true,
+      "items": [
+        {
+          "type": "page",
+          "slug": "object-pool",
+          "file": "components/object-pool.mdx",
+          "route": "/components/object-pool",
+          "title": "对象池 ObjectPool",
+          "emoji": "♻️",
+          "summary": "通用对象池组件接口、回收与异常保护语义，附可直接游玩的 Phaser 示例。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T09:30:00.000Z"
+        },
+        {
+          "type": "page",
+          "slug": "demos",
+          "file": "components/demos.mdx",
+          "route": "/components/demos",
+          "title": "可玩案例合集",
+          "emoji": "🎮",
+          "summary": "对象池分配压测与弹幕闪避两个可试玩 Phaser 案例，支持点击运行与释放画布。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T09:30:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "links",
+      "title": "外部链接",
+      "icon": "🔗",
+      "dir": null,
+      "showOnHome": true,
+      "items": [
+        {
+          "type": "link",
+          "id": "phaser-official",
+          "title": "Phaser 官方网站",
+          "emoji": "🎮",
+          "url": "https://phaser.io",
+          "summary": "Phaser 引擎官网，获取版本发布、官方模板与生态资讯。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T09:30:00.000Z"
+        },
+        {
+          "type": "link",
+          "id": "rspress-docs",
+          "title": "Rspress 官方文档",
+          "emoji": "📖",
+          "url": "https://www.rspress.dev/zh/",
+          "summary": "知识库站点框架 Rspress 的配置、主题定制与插件手册。",
+          "createdAt": "2026-12-24T08:00:00.000Z",
+          "updatedAt": "2026-12-24T09:30:00.000Z"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+---
+title: 对象池 ObjectPool
+description: 可复用通用对象池组件 ObjectPool 的原理、接口边界、单元测试与 Phaser 可玩案例嵌入。
+---
+
+import PlayableDemo from '../../../web/PlayableDemo.tsx';
+
+# 对象池 ObjectPool
+
+`ObjectPool<T>` 位于 `components/object-pool.ts`，用于复用弹幕、粒子、掉落物等高频对象，降低垃圾回收频率，缓解低端设备上的 GC 抖动和弹幕卡顿。
+
+## 接口与边界设计
+
+- `acquire()`：优先取空闲对象；达到 `maxSize` 且全部借出时返回 `undefined`，由业务层决定跳过本次发射，而不是无限膨胀内存。
+- `release(item)`：先调用配置的 `reset` 清理状态，成功后才移出活跃列表——若 `reset` 抛异常，对象仍留在活跃集合中、容量计数不变，不会静默丢对象或绕过 `maxSize`；**重复回收未激活对象会直接抛异常**。
+- `forEachActive(visitor)` / `releaseAll()`：基于复用内部缓冲区（零临时数组分配）的快照遍历，允许在回调内直接 `release` 或 `acquire`；同一池回调内请勿重入嵌套调用遍历方法。
+- 单测覆盖：`tests/unit/object-pool.test.ts`（含预热复用语义、reset、容量上限与 `reset` 抛错保护、`initialSize` 参数校验、重复回收抛错、遍历中增删安全）。
+
+## 在线试玩：能量收集与弹幕闪避
+
+下面示例直接调用了仓库里的 `ObjectPool` 和 `CooldownGate`（同一份代码，不是网页里另抄的一份）。注意看底部「累计新建」与「累计复用」：开局预热后，大部分生成走的都是复用。
+
+<PlayableDemo
+  slug="pool-dodge"
+  title="能量收集与弹幕闪避"
+  description="绿色球得分（+10），红色球扣生命；底部实时显示对象池活跃、空闲、累计新建与累计复用次数。"
+  controlsHint="方向键或按住鼠标拖动移动；空格暂停；R 键重开"
+/>
+
+## 源码（构建时自动从 components/object-pool.ts 引入）
+
+```ts file="<root>/components/object-pool.ts"
+```
+
+## API 类型定义
+
+类与方法签名、参数类型见左侧 API 参考中的 `ObjectPool` 页面（由 `@rspress/plugin-typedoc` 自动生成）。

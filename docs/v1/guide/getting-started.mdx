@@ -1,0 +1,40 @@
+---
+title: 快速上手
+description: Rill Phaser 4 + TypeScript 工程结构、Node 版本要求、本地开发命令、测试门禁与代码同源引用约定。
+---
+
+# 快速上手
+
+Rill 系列小游戏统一采用 **Phaser 4（当前锁定 4.3.0）+ TypeScript 5.9 + Vite 8** 构建。锁定 TypeScript 5.9 的原因：API 文档生成器 TypeDoc 0.28 当前支持的 TypeScript 版本范围为 5.0 到 6.0，不能直接用 npm `latest` 的 TypeScript 7。
+
+## 环境要求与常用命令
+
+- **Node.js >= 22.18.0**：Node 22.18.0 起 type stripping 默认开启，可免 flag 直接执行 `.ts` 单测。本知识库在官方 Node 22.23.4 与 Node 26.10.0 上实测 `npm test` 与 `npm run verify` 全部通过。
+- 包管理器：npm（仓库内通过 `package-lock.json` 固定版本）。
+
+| 命令 | 作用 |
+| --- | --- |
+| `npm run dev` | 清理并构建可玩 demo 后启动 Rspress 开发服务器 |
+| `npm test` | 显式枚举 `tests/unit/*.test.ts` 文件传给 `node --test` 运行单元测试（兼容 Node 22/26 与 Windows） |
+| `npm run typecheck` | 全仓库 TypeScript 严格类型检查（不发射文件） |
+| `npm run build` | 前置 `tsc` 类型检查 → 原子移出旧生成目录 → 自动构建全部 Phaser demo → `rspress build`（固定 `RSPRESS_PERSISTENT_CACHE=false`）→ `check-build.mjs` 全量产物断言 |
+| `npm run verify` | 完整 8 步门禁：Skills 全目录校验 → 模板 `tsc`+Vite 构建校验 → `tsc` → 单测 → 根构建与断言及搜索回归 → `/kb/` 子路径构建与断言及搜索回归 → 恢复干净根产物 |
+
+注意：不要绕过 `npm run build` 直接裸跑 `rspress build` 来回切换 `KB_BASE`。Rspress 默认持久构建缓存的摘要不含 `base`，会造成根/子路径产物互相污染；构建脚本已固定关闭持久缓存并在产物断言中做反向污染检查。
+
+## 工程目录边界
+
+- `components/`：与渲染解耦的纯 TypeScript 组件，不强制依赖 Phaser 运行时，保证可以在 Node 下直接单测。
+- `demos/`：Phaser 可玩示例源码。任何包含 `index.html` 的 `demos/<slug>/` 子目录都会被构建脚本**自动发现并构建**（`base: './'`），产物输出到 `docs/public/demos/<slug>/`（不进 Git），无需修改脚本里的 slug 列表。
+- `templates/`：可直接复制成新项目骨架的模板目录，放在 `docs/` 之外，不会被 Rspress 误编译为页面；`npm run verify` 会自动校验每个模板自身的 `tsc` 与生产构建。
+
+## 文档引用源码，不手抄源码
+
+Rspress 支持用代码块 meta `file` 直接读取仓库内文件。例如下面是节流组件 `CooldownGate` 的真实源码（修改组件后网页自动同步）：
+
+```ts file="<root>/components/cooldown-gate.ts"
+```
+
+注意两点：
+1. `<root>` 代表执行 `rspress` 命令时的工作目录（本仓库根目录）；也可以写相对当前 `.mdx` 文件的 `../` 路径。
+2. `file` 属性当前是**整文件引入**，不做行区间裁剪。因此要在 `components/` 保持单文件职责聚焦、篇幅精简，文档中再配接口表格说明关键参数。

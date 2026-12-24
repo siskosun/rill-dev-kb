@@ -1,0 +1,220 @@
+{
+  "nodeVersion": "v26.10.0",
+  "checks": [
+    {
+      "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
+      "pass": true,
+      "detail": {
+        "pid": 96404,
+        "kbPort": 57550,
+        "proxyPort": 57551
+      }
+    },
+    {
+      "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
+      "pass": true,
+      "detail": {
+        "finalUrl": "http://127.0.0.1:57551/kb/"
+      }
+    },
+    {
+      "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
+      "pass": true,
+      "detail": {
+        "redirectUri": "http://127.0.0.1:57551/auth/callback"
+      }
+    },
+    {
+      "name": "会话 Cookie HttpOnly 且 Path=/kb（不流向主站路径）",
+      "pass": true,
+      "detail": {
+        "path": "/kb",
+        "httpOnly": true
+      }
+    },
+    {
+      "name": "浏览器访问 /auth/callback 时不携带 KB 会话 Cookie",
+      "pass": true
+    },
+    {
+      "name": "session 接口返回 live 模式且识别为飞书管理员",
+      "pass": true
+    },
+    {
+      "name": "浏览器 session 响应不泄露管理员 open_id",
+      "pass": true
+    },
+    {
+      "name": "无 KB 一次性 Cookie 的 /auth/callback 请求原样交给试玩台处理（互不影响）",
+      "pass": true
+    },
+    {
+      "name": "主站 / 非 /kb 路径仍走试玩台路由",
+      "pass": true
+    },
+    {
+      "name": "未登录直接拉取 .md 首跳即被拒绝（302 登录或 401，不泄露正文）",
+      "pass": true,
+      "detail": {
+        "status": 302
+      }
+    },
+    {
+      "name": "错误 Bearer token 返回 401",
+      "pass": true
+    },
+    {
+      "name": "AI Agent 凭 Bearer token 可直接读取私有知识库 .md 原文",
+      "pass": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "子路径登录态下中文分词搜索命中且结果链接带 /kb/ 前缀",
+      "pass": true,
+      "detail": {
+        "modalHrefs": [
+          "/kb/guide/performance",
+          "/kb/components/object-pool"
+        ]
+      }
+    },
+    {
+      "name": "试玩页初始零 iframe 预挂载",
+      "pass": true
+    },
+    {
+      "name": "点击后挂载 Phaser iframe",
+      "pass": true
+    },
+    {
+      "name": "iframe 地址带 /kb/ 前缀且携带会话 Cookie 成功加载（未被 CSP 拦截）",
+      "pass": true
+    },
+    {
+      "name": "demo index.html 网络响应为 200（非 401/302 登录页）",
+      "pass": true,
+      "detail": {
+        "demoResponses": [
+          {
+            "url": "http://127.0.0.1:57551/kb/demos/pool-dodge/index.html",
+            "status": 200
+          },
+          {
+            "url": "http://127.0.0.1:57551/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "status": 200
+          }
+        ]
+      }
+    },
+    {
+      "name": "保存前新页面路由确实为 404（确保后续 200 来自新发布版本）",
+      "pass": true
+    },
+    {
+      "name": "/admin 自动识别线上 live 模式并展示管理员身份",
+      "pass": true
+    },
+    {
+      "name": "网页提示源文件已提交并推送到远端 Git 且已自动发布",
+      "pass": true
+    },
+    {
+      "name": "本地提交已 commit 且成功 push 到 origin/main",
+      "pass": true,
+      "detail": {
+        "headAfter1": "da5c0983"
+      }
+    },
+    {
+      "name": "线上网页保存的 commit 只包含 portal/ 与 docs/ 源文件",
+      "pass": true,
+      "detail": {
+        "filesInCommit1": [
+          "docs/v1/guide/_meta.json",
+          "docs/v1/guide/live-e2e-new-page.md",
+          "portal/catalog.json"
+        ]
+      }
+    },
+    {
+      "name": "发布新页面后 KB 服务进程未重启（PID 不变），新页面直接 200 渲染且侧边栏已更新",
+      "pass": true
+    },
+    {
+      "name": "live 模式下「编辑」从服务器仓库源 Markdown 正确回填正文",
+      "pass": true
+    },
+    {
+      "name": "新增外部链接已发布到线上侧边栏目录树",
+      "pass": true
+    },
+    {
+      "name": "多版本 release 目录保留支持回滚",
+      "pass": true,
+      "detail": {
+        "releasesLeft": [
+          "20261224103652-0cfc81",
+          "20261224103709-d903c3",
+          "initial"
+        ]
+      }
+    },
+    {
+      "name": "网页端退出飞书登录后 Cookie 与服务端会话均失效",
+      "pass": true,
+      "detail": {
+        "logoutStatus": 200,
+        "afterAuthenticated": false
+      }
+    },
+    {
+      "name": "普通员工打开 /admin 时新建/编辑按钮均禁用且显示只读说明",
+      "pass": true
+    },
+    {
+      "name": "普通员工绕过前端直接调用保存 API 仍被后端 403 拒绝",
+      "pass": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "越权请求未写入仓库 catalog",
+      "pass": true
+    },
+    {
+      "name": "管理员账号在手机浏览器上仍按试玩台规则只读",
+      "pass": true,
+      "detail": {
+        "reason": "移动端只读，请在受管电脑浏览器上操作"
+      }
+    },
+    {
+      "name": "内网非 PC_IPS 网段的登录管理员同样无写权限",
+      "pass": true,
+      "detail": {
+        "reason": "当前网络不在受管电脑网段（PC_IPS）内"
+      }
+    },
+    {
+      "name": "无任何 CSP 拦截日志",
+      "pass": true
+    },
+    {
+      "name": "全流程（登录/搜索/试玩/多次构建/权限拒绝）零未捕获异常、零非预期控制台错误",
+      "pass": true,
+      "detail": {
+        "consoleErrors": [],
+        "pageErrors": []
+      }
+    }
+  ],
+  "consoleErrors": [
+    "[admin] Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "[employee] Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "pageErrors": [],
+  "cleanupDone": true
+}
