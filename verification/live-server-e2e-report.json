@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 96404,
-        "kbPort": 57550,
-        "proxyPort": 57551
+        "pid": 48652,
+        "kbPort": 52587,
+        "proxyPort": 52588
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:57551/kb/"
+        "finalUrl": "http://127.0.0.1:52588/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:57551/auth/callback"
+        "redirectUri": "http://127.0.0.1:52588/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:57551/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:52588/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:57551/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:52588/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -124,7 +124,7 @@
       "name": "本地提交已 commit 且成功 push 到 origin/main",
       "pass": true,
       "detail": {
-        "headAfter1": "da5c0983"
+        "headAfter1": "1d8f4257"
       }
     },
     {
@@ -155,8 +155,8 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261224103652-0cfc81",
-          "20261224103709-d903c3",
+          "20261224115152-4d6b86",
+          "20261224115204-3c8b2a",
           "initial"
         ]
       }

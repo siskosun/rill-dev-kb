@@ -65,22 +65,6 @@ export function segmentQuery(query: string): string[] {
   return fallbackSegmentQuery(trimmed);
 }
 
-export function getCurrentVersionFromPath(
-  pathname: string,
-  base: string,
-  defaultVersion: string,
-  versions: string[],
-): string {
-  let rel = pathname.startsWith(base) ? pathname.slice(base.length) : pathname.replace(/^\/+/, '');
-  rel = rel.replace(/^\/+/, '');
-  for (const v of versions) {
-    if (v !== defaultVersion && (rel === v || rel.startsWith(`${v}/`))) {
-      return v;
-    }
-  }
-  return defaultVersion;
-}
-
 interface NormalizedPageFields {
   rawTitle: string;
   rawContent: string;

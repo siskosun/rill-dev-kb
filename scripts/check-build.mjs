@@ -3,7 +3,6 @@ import path from 'node:path';
 import { projectRoot } from './proc-utils.mjs';
 import { resolveKbBuildTarget } from './kb-dirs.ts';
 import { listDemoSlugs } from './demo-slugs.mjs';
-import { KB_VERSIONS } from '../theme/kb-constants.ts';
 
 const { base, outDir } = resolveKbBuildTarget();
 const distDir = path.join(projectRoot, outDir);
@@ -112,17 +111,28 @@ if (checkedApiPages.length === 0) {
   throw new Error('[check-build] 未校验到任何 TypeDoc 类页面');
 }
 
-// 5. 分版本搜索索引齐全且非空
-for (const version of KB_VERSIONS) {
-  const staticDir = path.join(distDir, 'static');
-  const file = fs
-    .readdirSync(staticDir)
-    .find((n) => n.startsWith(`search_index.${version}.`) && n.endsWith('.json'));
-  if (!file) throw new Error(`[check-build] 缺少版本 ${version} 的搜索索引 JSON`);
-  const data = JSON.parse(fs.readFileSync(path.join(staticDir, file), 'utf8'));
-  if (!Array.isArray(data) || data.length === 0) {
-    throw new Error(`[check-build] 版本 ${version} 的搜索索引为空`);
-  }
+// 5. 单版本搜索索引齐全且非空、无 v1/v2 分版本索引残留
+const staticDir = path.join(distDir, 'static');
+const indexFiles = fs.readdirSync(staticDir).filter((n) => /^search_index(?:\.[^.]+)*\.json$/.test(n));
+if (indexFiles.length !== 1) {
+  throw new Error(`[check-build] 期望只有 1 份搜索索引 JSON，实际为 ${indexFiles.length} 份: ${indexFiles.join(', ')}`);
+}
+if (!/^search_index\.zh\.[a-f0-9]+\.json$/.test(indexFiles[0])) {
+  throw new Error(`[check-build] 搜索索引文件名应是非版本前缀的 search_index.zh.<hash>.json，实际: ${indexFiles[0]}`);
+}
+const indexData = JSON.parse(fs.readFileSync(path.join(staticDir, indexFiles[0]), 'utf8'));
+if (!Array.isArray(indexData) || indexData.length === 0) {
+  throw new Error('[check-build] 搜索索引为空');
+}
+if (indexData.some((p) => typeof p.routePath === 'string' && (p.routePath === '/v2' || p.routePath.startsWith('/v2/')))) {
+  throw new Error('[check-build] 搜索索引中仍包含 /v2 路由');
+}
+const v2Sitemap = locs.filter((loc) => {
+  const pathname = new URL(loc, 'https://rill-kb.local').pathname;
+  return pathname === `${base}v2` || pathname.startsWith(`${base}v2/`);
+});
+if (v2Sitemap.length > 0) {
+  throw new Error(`[check-build] sitemap 中仍包含 v2 页面: ${v2Sitemap.join(', ')}`);
 }
 
 console.log(

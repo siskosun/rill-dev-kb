@@ -1,4 +1,4 @@
-# Rill 开发知识库 · Agent 工作契约
+# 巴吉度知识库 · Agent 工作契约
 
 本工程约定：在独立 Git 仓库（`https://github.com/siskosun/rill-dev-kb`）中，`portal/catalog.json`、`docs/` 正文源、`components/`、`templates/`、`tests/` 与 Skills 源文件是唯一权威源；网页（Rspress 2.2.0 静态站）、每页 `.md`、`llms.txt` 和 API 文档都是构建产物。所有编辑一律落 Git 源文件：线上 `server/kb-server.mjs` 在飞书管理员权限 + CSRF 校验后写源文件并自动 commit/push、构建、原子切换 `current` release；纯静态托管站只读导出；本机用 `edit:dev` 回环桥。任何密钥、飞书 `open_id` 白名单、会话密钥、token 都不得写入仓库（只用 `/etc/rill-dev-kb.env`）。
 
@@ -14,7 +14,7 @@
 - `web/`：React 展示组件（`portal/PortalHome.tsx`、`admin/AdminApp.tsx`；`AdminApp` 自动探测 `/api/auth/session` 的 `mode:'live'` 进入线上管理模式，否则回退本地桥 / 文件夹 / 导出模式）。
 - `server/`：线上 HTTP 服务（纯 JS `.mjs`，不引入新运行时 npm 依赖）：`auth.mjs`（飞书 OAuth PKCE、会话 HMAC、试玩台同规则 `classifyClient` 与 `checkMutationOrigin`）、`session-store.mjs`（原子写 JSON 持久化会话）、`kb-server.mjs`（鉴权门、静态 release 服务、Bearer 只读、串行保存→Git→构建→切 symlink 发布）。
 - `scripts/publish-release.mjs`：独立运维发布与回滚脚本（不需要飞书密钥环境变量即可 `--list` / 回滚 symlink）。
-- `theme/`：门户共享纯逻辑（`portal-shared.ts`）、中文搜索补丁（`token-search.ts` / `search-hooks.ts`）、全局样式（`global.css`）、版本常量（`kb-constants.ts`）。
+- `theme/`：门户共享纯逻辑（`portal-shared.ts`）、中文搜索补丁（`token-search.ts` / `search-hooks.ts`）、全局样式（`global.css`，含「置顶文档」侧边栏加粗规则）。当前仅保留 `v1` 单版本（`multiVersion` 的 `versions` 只有 `['v1']`，Rspress 版本切换器在单版本时自动隐藏；`search.versioned=false` 使用单份索引；`docs/v2` 已删除，不要恢复 v2 或改动 `docs/v1/` 目录结构以免改变无前缀路由）。
 - `scripts/`：CLI、写入桥、构建与测试门禁脚本。
 
 ## 编辑页面与外部链接（Agent 标准姿势）

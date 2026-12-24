@@ -24,7 +24,7 @@ function retireDirectory(absPath) {
 }
 
 const { outDir } = resolveKbBuildTarget();
-const targets = ['docs/v1/api', 'docs/v2/api', 'docs/public/demos', outDir];
+const targets = ['docs/v1/api', 'docs/public/demos', outDir];
 
 const retired = [];
 for (const rel of targets) {

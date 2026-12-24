@@ -3,7 +3,6 @@ import path from 'node:path';
 import { defineConfig } from '@rspress/core';
 import { pluginTypeDoc } from '@rspress/plugin-typedoc';
 import { normalizeKbBase } from './scripts/kb-base.ts';
-import { KB_DEFAULT_VERSION, KB_VERSIONS } from './theme/kb-constants.ts';
 import type { PortalCatalog } from './theme/portal-shared.ts';
 
 const base = normalizeKbBase(process.env.KB_BASE || '/');
@@ -26,15 +25,6 @@ function buildSidebarFromCatalog(catalog: PortalCatalog) {
     ),
   }));
 
-  const linkOnlySidebarGroups = catalog.groups
-    .filter((g) => g.items.some((i) => i.type === 'link'))
-    .map((g) => ({
-      text: `${g.icon} ${g.title}`,
-      items: g.items
-        .filter((i) => i.type === 'link')
-        .map((i) => ({ text: `${i.emoji} ${i.title}`, link: i.url })),
-    }));
-
   return {
     '/': [
       { text: `${catalog.site.icon} ${catalog.site.title}`, link: '/' },
@@ -49,11 +39,6 @@ function buildSidebarFromCatalog(catalog: PortalCatalog) {
           { text: 'CooldownGate 类', link: '/api/classes/cooldown-gate.CooldownGate' },
         ],
       },
-    ],
-    '/v2/': [
-      { text: 'v2 预览首页', link: '/v2/' },
-      { text: 'v2 演进路线', link: '/v2/guide/roadmap' },
-      ...linkOnlySidebarGroups,
     ],
   };
 }
@@ -79,15 +64,15 @@ export default defineConfig({
   outDir,
   base,
   lang: 'zh',
-  title: 'Rill 开发知识库',
+  title: '巴吉度知识库',
   icon: '/favicon.svg',
   globalStyles: path.resolve(import.meta.dirname, 'theme/global.css'),
   multiVersion: {
-    default: KB_DEFAULT_VERSION,
-    versions: KB_VERSIONS,
+    default: 'v1',
+    versions: ['v1'],
   },
   search: {
-    versioned: true,
+    versioned: false,
     searchHooks: path.resolve(import.meta.dirname, 'theme/search-hooks.ts'),
   },
   llms: true,

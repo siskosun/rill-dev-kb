@@ -2,7 +2,6 @@ node_modules/
 doc_build/
 doc_build_subpath/
 docs/v1/api/
-docs/v2/api/
 docs/public/demos/
 .kb-trash-*
 verification/*.png

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-24T10:40:39.901Z",
+  "generatedAt": "2026-12-24T11:50:24.343Z",
   "nodeVersion": "v26.10.0",
-  "baseUrl": "http://127.0.0.1:4189",
+  "baseUrl": "http://127.0.0.1:4195",
   "checks": [
     {
       "name": "初始页面无 iframe（零 WebGL 上下文预占）",
@@ -19,29 +19,29 @@
       "name": "无头浏览器中压测运行帧率正常（SwiftShader 软渲染）",
       "pass": true,
       "detail": {
-        "fps": 48
+        "fps": 44
       }
     },
     {
       "name": "左侧无池模式持续大量实例化对象",
       "pass": true,
       "detail": {
-        "delta2s": 2249
+        "delta2s": 1943
       }
     },
     {
       "name": "右侧对象池稳态下大量真复用",
       "pass": true,
       "detail": {
-        "reuseDelta2s": 2238
+        "reuseDelta2s": 1929
       }
     },
     {
       "name": "右侧对象池累计新建进入平台期",
       "pass": true,
       "detail": {
-        "createDelta2s": 11,
-        "rightCreatedTotal": 1470
+        "createDelta2s": 14,
+        "rightCreatedTotal": 1473
       }
     },
     {
@@ -52,8 +52,8 @@
       "name": "压测按 R 重置后左侧累计分配数从数千级清零",
       "pass": true,
       "detail": {
-        "before": 4327,
-        "after": 271
+        "before": 3761,
+        "after": 319
       }
     },
     {
@@ -73,7 +73,7 @@
       "pass": true,
       "detail": {
         "fromX": 480,
-        "toX": 334
+        "toX": 355
       }
     },
     {
@@ -82,7 +82,7 @@
       "detail": {
         "createdTotal": 12,
         "reusedTotal": 2,
-        "activeCount": 7
+        "activeCount": 10
       }
     },
     {
@@ -131,18 +131,76 @@
       }
     },
     {
-      "name": "v1 页面弹窗搜索 WebGPU 结果行为 0 条（不串 v2）",
+      "name": "关闭 v2 后弹窗搜索原 v2 关键词 WebGPU 为 0 条",
       "pass": true
     },
     {
-      "name": "v2 页面弹窗结果行命中 v2 路线文档（非侧边栏链接）",
+      "name": "sitemap.xml 不再包含 /v2 页面",
+      "pass": true
+    },
+    {
+      "name": "浏览器标题已改为巴吉度知识库",
+      "pass": true
+    },
+    {
+      "name": "顶部不再显示 v1/v2 版本切换下拉按钮",
+      "pass": true
+    },
+    {
+      "name": "页面不再出现 v2 演进路线入口",
+      "pass": true
+    },
+    {
+      "name": "页面可见站名已改为巴吉度知识库且无旧站名残留",
+      "pass": true
+    },
+    {
+      "name": "开发指南侧边栏最上方条目是置顶文档",
       "pass": true,
       "detail": {
-        "v2ModalHrefs": [
-          "/v2/guide/roadmap",
-          "/v2/"
+        "guideIdxs": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "pinnedIdx": 1,
+        "fw": "700",
+        "childFw": "700",
+        "hrefs": [
+          "/guide/pinned-docs",
+          "/guide/getting-started",
+          "/guide/templates",
+          "/guide/performance",
+          "/guide/skills",
+          "/guide/editing"
         ]
       }
+    },
+    {
+      "name": "侧边栏「置顶文档」字体已加粗",
+      "pass": true,
+      "detail": {
+        "fw": "700",
+        "childFw": "700"
+      }
+    },
+    {
+      "name": "置顶文档页面 H1 标题正确",
+      "pass": true,
+      "detail": {
+        "h1": "置顶文档\n#"
+      }
+    },
+    {
+      "name": "置顶文档正文渲染三篇飞书文档链接且地址精确匹配",
+      "pass": true
+    },
+    {
+      "name": "管理后台面包屑站名已改为巴吉度知识库",
+      "pass": true
     },
     {
       "name": "TypeDoc API 页面正常渲染 ObjectPool 与 acquire 文档",

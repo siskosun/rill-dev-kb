@@ -1,4 +1,4 @@
-# Rill 开发知识库（Git + Rspress 2.2.0）
+# 巴吉度知识库（Git + Rspress 2.2.0）
 
 面向 Rill（**Phaser 4.3 + TypeScript 5.9**）的人机共用研发知识库。采用 **PandaWiki 风格门户界面**（左侧目录树 + 顶部居中搜索 + 主页「内容摘要」灰框与分组卡片 + 右侧小节大纲 + 管理后台页 `/admin`），支持 **AI Agent 和管理员**共同编辑页面正文与外部链接。
 
@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 33 个单元测试（组件、门户共享逻辑、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
+npm test                 # 35 个单元测试（组件、门户/站点配置、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
 npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 ```
 
@@ -54,7 +54,7 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 | 路径 | 作用 | 是否人工编辑 |
 | --- | --- | --- |
 | `portal/catalog.json` | 分组、目录页面项与外部链接的单一配置源（驱动主页卡片与左侧目录树） | 通过 CLI / 管理页 / bridge 写，也可手编后 sync |
-| `docs/v1/`、`docs/v2/` | 正文 Markdown/MDX 源；主页 `docs/v1/index.mdx` 为 catalog 派生文件 | 正文手编或工具写；`index.mdx` 自动生成 |
+| `docs/v1/` | 正文 Markdown/MDX 源（单版本，无 v2 版本树）；主页 `docs/v1/index.mdx` 为 catalog 派生文件 | 正文手编或工具写；`index.mdx` 自动生成 |
 | `docs/v1/admin.mdx` | 管理后台页 `/admin`（`pageType: doc-wide`） | 是 |
 | `components/` | 纯 TS 组件（`ObjectPool`、`CooldownGate`） | 是（配 TSDoc） |
 | `web/portal/` | 主页组件（Hero 摘要框、分组卡片、API 入口） | 是 |
@@ -98,7 +98,7 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 ## 浏览器验证证据与复现
 
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
-- `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，29 项断言，覆盖可玩 Phaser demo、中文搜索、v1/v2 隔离、PandaWiki 新主页与管理页只读导出模式，且断言仓库不产生幽灵文件、控制台零报错）。
+- `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，38 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
 - `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，34 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 + 本地 bare Git 远端 + 真实 Chrome 与真实构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入与 CSP 零报错）。
 

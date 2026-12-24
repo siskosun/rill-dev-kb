@@ -187,15 +187,58 @@ try {
 
   await page.locator('input:visible').last().fill('WebGPU');
   await page.waitForTimeout(800);
-  assert((await modalHrefs()).length === 0, 'v1 页面弹窗搜索 WebGPU 结果行为 0 条（不串 v2）');
+  assert((await modalHrefs()).length === 0, '关闭 v2 后弹窗搜索原 v2 关键词 WebGPU 为 0 条');
   await page.keyboard.press('Escape');
 
-  await page.goto(`${BASE}/v2/`, { waitUntil: 'networkidle' });
-  await openSearch(page, 'WebGPU');
-  const v2ModalHrefs = await modalHrefs();
-  assert(v2ModalHrefs.length >= 1 && v2ModalHrefs.some((h) => h.startsWith('/v2/guide/roadmap')), 'v2 页面弹窗结果行命中 v2 路线文档（非侧边栏链接）', { v2ModalHrefs });
-  await page.screenshot({ path: path.join(OUT, 'search-v2-webgpu.png') });
-  await page.keyboard.press('Escape');
+  const sitemapText = await (await page.request.get(`${BASE}/sitemap.xml`)).text();
+  assert(!sitemapText.includes('/v2/'), 'sitemap.xml 不再包含 /v2 页面');
+
+  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  assert((await page.title()).includes('巴吉度知识库'), '浏览器标题已改为巴吉度知识库');
+  assert((await page.getByRole('button', { name: 'v1', exact: true }).count()) === 0, '顶部不再显示 v1/v2 版本切换下拉按钮');
+  assert((await page.locator('a', { hasText: 'v2 演进路线' }).count()) === 0, '页面不再出现 v2 演进路线入口');
+  const homeText = await page.locator('body').innerText();
+  assert(homeText.includes('巴吉度知识库') && !homeText.includes('Rill 开发知识库'), '页面可见站名已改为巴吉度知识库且无旧站名残留');
+
+  const guideSidebarInfo = await page.evaluate(() => {
+    const links = [...document.querySelectorAll('a.rp-sidebar-item')];
+    const hrefs = links.map((a) => new URL(a.href, location.href).pathname);
+    const guideIdxs = hrefs
+      .map((h, i) => (h.includes('/guide/') && !h.endsWith('/guide/') ? i : -1))
+      .filter((i) => i >= 0);
+    const pinnedA = links.find((a) => new URL(a.href, location.href).pathname.endsWith('/guide/pinned-docs'));
+    const pinnedIdx = pinnedA ? links.indexOf(pinnedA) : -1;
+    const fw = pinnedA ? getComputedStyle(pinnedA).fontWeight : '';
+    const childFw = pinnedA && pinnedA.querySelector('*') ? getComputedStyle(pinnedA.querySelector('*')).fontWeight : fw;
+    return { guideIdxs, pinnedIdx, fw, childFw, hrefs: guideIdxs.map((i) => hrefs[i]) };
+  });
+  assert(
+    guideSidebarInfo.pinnedIdx >= 0 && guideSidebarInfo.pinnedIdx === Math.min(...guideSidebarInfo.guideIdxs),
+    '开发指南侧边栏最上方条目是置顶文档',
+    guideSidebarInfo,
+  );
+  assert(
+    guideSidebarInfo.fw === 'bold' || parseInt(guideSidebarInfo.fw, 10) >= 600 || guideSidebarInfo.childFw === 'bold' || parseInt(guideSidebarInfo.childFw, 10) >= 600,
+    '侧边栏「置顶文档」字体已加粗',
+    { fw: guideSidebarInfo.fw, childFw: guideSidebarInfo.childFw },
+  );
+
+  await page.goto(`${BASE}/guide/pinned-docs`, { waitUntil: 'networkidle' });
+  const pinnedH1 = await page.locator('h1').first().innerText();
+  assert(pinnedH1.split('\n')[0].trim() === '置顶文档', '置顶文档页面 H1 标题正确', { h1: pinnedH1 });
+  const expectedLinks = [
+    ['vibe工程踩坑心得', 'https://moqipobing.feishu.cn/wiki/BZh5wQzfbiTM1WkJfJRc8DPrn8f'],
+    ['玩吧游戏选品与研发策略', 'https://moqipobing.feishu.cn/docx/AVCDdfX1zo8PqFxGfrhcdJOwnHz'],
+    ['AI原生互动玩法工程规范', 'https://moqipobing.feishu.cn/docx/DjuBdftpCogIuaxPsQDcJvE5nu4'],
+  ];
+  for (const [text, href] of expectedLinks) {
+    const link = page.locator(`a[href="${href}"]`).filter({ hasText: text }).first();
+    await link.waitFor({ state: 'visible', timeout: 5000 });
+  }
+  assert(true, '置顶文档正文渲染三篇飞书文档链接且地址精确匹配');
+
+  await page.goto(`${BASE}/admin`, { waitUntil: 'networkidle' });
+  assert((await page.locator('.rill-admin__breadcrumb').innerText()).includes('巴吉度知识库'), '管理后台面包屑站名已改为巴吉度知识库');
 
   await page.goto(`${BASE}/api/classes/object-pool.ObjectPool`, { waitUntil: 'networkidle' });
   const apiBody = await page.locator('body').innerText();

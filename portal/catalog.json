@@ -1,7 +1,7 @@
 {
   "site": {
     "icon": "📘",
-    "title": "Rill 开发知识库",
+    "title": "巴吉度知识库",
     "subtitle": "Phaser 4 + TypeScript · 人机共用研发知识库",
     "summary": "汇总 Rill（Phaser 4 + TypeScript）技术文档、游戏模板规范、可复用组件 API、可试玩案例与常用外部链接。所有正式内容由 Git 仓库统一管理，AI Agent 与管理员通过同一份源文件编辑维护。"
   },
@@ -13,6 +13,17 @@
       "dir": "guide",
       "showOnHome": true,
       "items": [
+        {
+          "type": "page",
+          "slug": "pinned-docs",
+          "file": "guide/pinned-docs.md",
+          "route": "/guide/pinned-docs",
+          "title": "置顶文档",
+          "emoji": "📌",
+          "summary": "研发核心参考三篇飞书文档：踩坑心得、选品与研发策略、AI 互动玩法工程规范。",
+          "createdAt": "2026-12-24T11:46:34.821Z",
+          "updatedAt": "2026-12-24T11:46:34.821Z"
+        },
         {
           "type": "page",
           "slug": "getting-started",

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   fallbackSegmentQuery,
-  getCurrentVersionFromPath,
   mergeWithDefaultItems,
   searchPagesByTokens,
   segmentQuery,
@@ -95,10 +94,4 @@ describe('token-search 分词与合并', () => {
     assert.equal(searchPagesByTokens([mutablePage], '碰撞检测').length, 0);
   });
 
-  it('当前版本解析与 base 前缀兼容', () => {
-    assert.equal(getCurrentVersionFromPath('/v2/guide/roadmap', '/', 'v1', ['v1', 'v2']), 'v2');
-    assert.equal(getCurrentVersionFromPath('/guide/skills', '/', 'v1', ['v1', 'v2']), 'v1');
-    assert.equal(getCurrentVersionFromPath('/kb/v2/', '/kb/', 'v1', ['v1', 'v2']), 'v2');
-    assert.equal(getCurrentVersionFromPath('/kb/components/object-pool', '/kb/', 'v1', ['v1', 'v2']), 'v1');
-  });
 });

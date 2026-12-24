@@ -112,14 +112,11 @@ export function createLocalSearcher(pages) {
   };
 }
 
-export function loadBuiltSearchIndexes(root = process.cwd(), distName = 'doc_build') {
+export function loadBuiltSearchIndex(root = process.cwd(), distName = 'doc_build') {
   const staticDir = path.join(root, distName, 'static');
-  const byVersion = {};
-  for (const name of fs.readdirSync(staticDir)) {
-    const m = name.match(/^search_index\.([^.]+)\.[^.]+\.[a-f0-9]+\.json$/);
-    if (m) {
-      byVersion[m[1]] = JSON.parse(fs.readFileSync(path.join(staticDir, name), 'utf8'));
-    }
+  const files = fs.readdirSync(staticDir).filter((n) => /^search_index(?:\.[^.]+)*\.json$/.test(n));
+  if (files.length !== 1) {
+    throw new Error(`期望恰好 1 份搜索索引，实际找到 ${files.length} 份: ${files.join(', ')}`);
   }
-  return byVersion;
+  return JSON.parse(fs.readFileSync(path.join(staticDir, files[0]), 'utf8'));
 }

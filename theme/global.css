@@ -93,3 +93,12 @@
   opacity: 0.75;
   cursor: progress;
 }
+
+a.rp-sidebar-item[href$="/guide/pinned-docs"],
+a.rp-sidebar-item[href$="/guide/pinned-docs"] * {
+  font-weight: 700 !important;
+}
+
+.rill-entry-card a[href$="/guide/pinned-docs"] .rill-entry-card__title {
+  font-weight: 700;
+}

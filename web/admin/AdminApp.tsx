@@ -628,7 +628,7 @@ export default function AdminApp() {
         </aside>
 
         <section className="rill-admin__main" aria-label="目录与页面管理">
-          <div className="rill-admin__breadcrumb">Rill 开发知识库 <span aria-hidden="true">›</span> 内容管理</div>
+          <div className="rill-admin__breadcrumb">巴吉度知识库 <span aria-hidden="true">›</span> 内容管理</div>
 
           <div className="rill-admin__status-card">
             <div className="rill-admin__mode-line">
