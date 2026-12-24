@@ -75,9 +75,9 @@
           "route": "/guide/editing",
           "title": "如何编辑知识库",
           "emoji": "📝",
-          "summary": "AI Agent 用 CLI/Skill、管理员在网页 /admin 编辑正文与外部链接的方法，以及三种落盘模式与一致性门禁。",
+          "summary": "Agent 改 Git 源文件/CLI、管理员用 /admin 编辑页面与外链的简要说明。",
           "createdAt": "2026-12-24T09:47:44.423Z",
-          "updatedAt": "2026-12-24T09:47:44.423Z"
+          "updatedAt": "2026-12-24T12:07:31.558Z"
         }
       ]
     },
