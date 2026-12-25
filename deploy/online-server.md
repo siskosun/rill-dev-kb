@@ -45,7 +45,8 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 | 会话存储与期限 | `AUTH_SESSION_TTL_SECONDS`（生产 `28800`，上限 `86400`）；持久化在 `/var/lib/rill-dev-kb/sessions.json`（0600 原子写入），服务重启会话不丢；绑定 `KB_PUBLIC_ORIGIN` |
 | 登出 | `POST /kb/auth/logout`（CSRF 校验通过）清除当前飞书身份 `subjectHash` 下的**全部**会话（与试玩台一致） |
 | 客户端 IP 判定 | 仅当 socket 对端命中 `TRUSTED_PROXIES`（`127.0.0.1`）且 `X-Forwarded-Proto: https` 且 `X-Forwarded-For` 为单个合法 IP 并与 `X-Real-IP` 完全一致时采信，否则 IP 视为空（只读/拒绝） |
-| 读权限 | 登录的飞书员工（`ALLOWED_CIDRS` 内网/VPN 网段内；手机端也可阅读文档与试玩）；或持 `KB_AGENT_API_TOKEN` 的 Bearer 只读访问 |
+| 读权限（普通页面） | 登录的飞书员工（`ALLOWED_CIDRS` 内网/VPN 网段内；手机端也可阅读文档与试玩）；或持 `KB_AGENT_API_TOKEN` 的 Bearer 只读访问 |
+| **市场分析板块读权限（`/market/...`）** | **仅限飞书本人会话 + 组织架构在「游戏研发部-用户增长团队」（含其子部门）的成员**（`KB_MARKET_DEPARTMENT_PATH` 默认 `游戏研发部/用户增长团队`）。通用 `KB_AGENT_API_TOKEN`、Agent Bearer 令牌不能直接读市场静态文件；管理员不在该部门同样不能访问市场网页或调用市场读写/导入接口 |
 | `canWrite`（试玩台原始语义） | `allowedNetwork && !isMobile && isPcAllowed && Boolean(ip) && authenticated`；`isMobile` 由 `MOBILE_IPS`、`sec-ch-ua-mobile:?1`、手机 UA 正则判定；`isPcAllowed` 要求命中 `PC_IPS` |
 | **`isAdmin`（KB 写权限唯一门槛）** | 在 `canWrite` 为真基础上，要求 `session.openId` 在 **`ADMIN_FEISHU_IDS`**（从试玩台环境原样复制）内，且若 `ADMIN_IPS` 非空还要求 IP 命中 `ADMIN_IPS` |
 | CSRF 与来源校验 | 写请求必须 `Sec-Fetch-Site != cross-site`、`X-Wanba: admin`（登出为 `login`）、`Origin === KB_PUBLIC_ORIGIN`、`X-Wanba-CSRF` 与 session 中 token 做 `timingSafeEqual`、`Content-Type: application/json` |
@@ -118,6 +119,55 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
   - 正式调用：在服务端 `enqueueSave` 串行队列内执行（与网页保存、后台 Git `pull --rebase`/`push` 严格串行）。默认整批事务：只要有一个候选文件不合规（slug/双文件/跨组冲突/Venus 元信息、主题重复或已合并格式错误等），直接返回 **HTTP 400 且 catalog 零写入、不触发构建**，并附 `skipped` 明细。基线已有非导入可修复漂移（如已登记页缺源文件）同样拒绝。
   - 正式导入通过后：不改动原 `.md`/`.mdx` 字节，仅写 `catalog.json` 与派生文件 → 本地 `git add -- portal docs` + 白名单检查后 commit → 构建（全部 `.md` 且已有 demo/API 产物走 `content-only` 快路径，含 `.mdx` 走完整流水线；限速 10 次/10 分钟）→ 成功后原子切换 `current` release 并调度后台 Git 推送，返回 `published: true, gitPushScheduled: true, gitPushed: false`。若目录无新文件（`noop: true`）则不构建直接返回 200。
 - **运维同步 Git 到服务器后**：若线上代码更新需 `git pull`，仍遵守第 5 节运维纪律（先停服务或确认 `gitSync.running === false` 且无保存/导入进行中，拉取后执行 `publish-release.mjs` 并重启 `rill-dev-kb.service`）。
+
+## 2D. 市场分析板块部门可见权限（组织架构准入）
+
+### 规则语义
+
+- 只有飞书组织架构路径包含连续两级 **`游戏研发部` → `用户增长团队`** 的成员能访问市场板块；用户在该团队下属子部门（如 `游戏研发部/用户增长团队/投放一组`）也算在范围内；同名部门但父部门不是 `游戏研发部` 不算。
+- 判定基于用户 `open_id` 调飞书 `GET /open-apis/contact/v3/users/:user_id` 拿 `department_ids`，再逐级调 `GET /open-apis/contact/v3/departments/:department_id` 沿 `parent_department_id` 上溯比对部门 `name`。一人多部门时任一部门链命中即放行。
+- **与管理员权限解耦**：市场可见性看的是「部门归属」，不是 `ADMIN_FEISHU_IDS`——非管理员的部门成员可以正常阅读市场网页、`.md`、`llms`；部门外的知识库管理员不能访问市场网页、不能在市场新建/编辑/导入页面，也不能把市场页面 slug 移到别的分组。编辑市场内容仍需同时满足「在市场部门」+「飞书管理员（PC 内网等现有规则）」。
+- **缓存与失败策略**：按用户缓存部门判定 5 分钟（`KB_MARKET_ACCESS_CACHE_MS`），接口/字段异常缓存 15 秒（`KB_MARKET_ACCESS_ERROR_CACHE_MS`）并合并并发请求；部门元信息缓存 30 分钟。**字段缺失或查询失败一律拒绝（fail-closed）**，返回明确区分 `not_in_team` 与 `org_lookup_unavailable` 的 403 说明。修改 `/etc/rill-dev-kb.env` 或紧急调整权限后立即生效可重启服务（`systemctl restart rill-dev-kb` 清内存缓存，会话不丢）。
+- **调整部门路径**：在 `/etc/rill-dev-kb.env` 设置 `KB_MARKET_DEPARTMENT_PATH=游戏研发部/用户增长团队`（用 `/` 分隔各级部门名），然后重启 `rill-dev-kb`。
+
+### 飞书应用前置权限（必须由飞书管理员配置一次，否则全员按安全默认拒绝）
+
+2026-12-25 实测线上飞书应用：`contact:user.department:readonly`、`contact:department.base:readonly`、`contact:department.organize:readonly` 字段权限**尚未开通**（用户接口返回里无 `department_ids`，部门接口返回里无 `name`/`parent_department_id`），且应用「获取通讯录权限范围」只包含 12 个部门 + 3 个用户（非全员/未覆盖完整部门链）。**在飞书管理员完成以下配置前，市场板块网页会对所有人（包括团队内成员）保持 403 拒绝，以保护内容不被越权访问。**
+
+需要配置的两步：
+
+1. **开通 3 个权限**（飞书开放平台 → 应用 → 开发配置 → 权限管理 → 批量导入权限，粘贴）：
+   ```json
+   {
+     "scopes": {
+       "tenant": [
+         "contact:user.department:readonly",
+         "contact:department.base:readonly",
+         "contact:department.organize:readonly"
+       ],
+       "user": []
+     }
+   }
+   ```
+   对应中文权限名：`获取用户组织架构信息`（`department_ids`）、`获取部门基础信息`（`name`）、`获取部门组织架构信息`（`parent_department_id`）。其中带「高级」标识的权限开通后**需要创建新版本并发布**后才生效。
+2. **扩大「获取通讯录权限范围」（数据范围）**：在开发者后台「权限管理 → 可访问的数据范围 / 获取通讯录权限范围」（或飞书管理后台 → 工作台 → 应用管理 → 对应应用 → 通讯录设置）加入 **`游戏研发部` 整个部门**（飞书勾选父部门时确认包含下级 `用户增长团队`）。代码在匹配到「用户增长团队 → 游戏研发部」后即停止上溯，因此只需这两级部门的读取权限，无需授权到公司根节点；若勾选了父部门需确认飞书数据范围包含其下级部门，否则查询会报 `40004 no dept authority error` 被安全拒绝。应用「可用范围」需确保这些成员能登录应用。
+3. 配置生效后，可在服务器临时验证（只读，不影响服务）：重启一次 `rill-dev-kb` 清空负缓存，用团队内成员与团队外成员账号分别访问 `/kb/market/market-home` 应分别得到 200 与 403。
+
+### 双视图构建产物结构（防搜索索引 / llms / JS bundle 泄漏）
+
+因为 Rspress 是静态站点生成器，普通页面的 HTML 里嵌着侧边栏、JS bundle 里打包了 `catalog.json`、`llms-full.txt` 和搜索索引 JSON 包含所有页面正文——如果只拦截 `/market/*.html` 而保留单份产物，非授权用户仍可通过搜索索引或 `llms-full.txt` 读到市场全文。因此本服务采用**一次发布构建两套完整视图**：
+
+```text
+/opt/rill-dev-kb/releases/<stamp>/
+├── market/   # KB_BUILD_VARIANT=full（默认完整构建）：含市场全部页面、侧边栏、主页卡片、搜索索引、JS bundle、llms
+└── public/   # KB_BUILD_VARIANT=public：market 路由 exclude、目录与 _meta/JS bundle 走过滤 catalog、主页去市场标题与卡片、
+              # 物理删除 market/ 静态目录；sitemap/搜索索引/llms 均不含市场页面，check-build.mjs 全文件扫市场哨兵验证零泄漏
+```
+
+- 服务端 `kb-server.mjs` 对所有 GET 静态请求分流：有部门权限用户从 `market/` 视图读取（只看到完整站，侧边栏/主页/搜索体验与之前完全一致）；无权限或未登录用户（非 `/market/*` 请求）只从 `public/` 视图读取；`/market/*` 请求额外强制校验飞书 session + 部门归属。允许从 `market` 回退到 `public`（供跨视图旧标签页找通用静态资源），**绝不允许从 `public` 回退到 `market`**。
+- `publish-release.mjs` 与网页保存/导入快路径都会先后构建两个视图（公开版复用完整版的 demo 与 TypeDoc 产物、跳过 tsc/demo/TypeDoc 重跑，额外耗时约几秒）并原子切换 `current`。
+- **升级切换注意**：从单目录旧 release 升级到双视图后，先用停服 → `git pull` → `publish-release.mjs` → 启动的顺序生成首个双视图 release。若回滚到旧版 `initial`（单目录扁平 release），服务端仍会对 `/market/*` 路径对非成员返回 403，但 `initial` 内的侧边栏 HTML 可能残留市场入口链接（点击也是 403）；日常回滚请用 `--rollback-latest` 回到上一个双视图 release。
+- **公开 GitHub 边界**：上述控制作用于 `wbgameshelf.dynv6.net/kb` 网页与 `kb-server.mjs` 的 HTTP 接口；GitHub 仓库 `siskosun/rill-dev-kb` 为公开仓库，源码 Markdown 与 Git 历史在 GitHub 上仍然公开。若未来要求源文件也保密，需将仓库私有化或把受限内容移出公开 Git（属另一层决策）。
 
 ## 3. 主机目录与文件权限
 

@@ -26,8 +26,8 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 58 个单元测试（组件、门户/侧边栏树/校验式批量导入、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/导入接口与Git白名单推送）
-npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
+npm test                 # 61 个单元测试（组件、门户/侧边栏树/导入、市场部门权限矩阵与双视图隔离、飞书鉴权/CSRF/会话/Git 推送）
+npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含无市场公开变体零泄漏断言与搜索隔离）
 ```
 
 ### 三种角色/方式的编辑闭环
@@ -58,7 +58,18 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 - **事务与校验**：默认整批事务——任一文件不合规（slug 非法/同名双文件/跨组 slug 冲突/标题超长/Venus 元信息缺失或重复主题或合并格式错误等）则**整批不写盘**并逐文件返回原因；`--partial` 才只导入通过项。基线已有非导入可修复的不一致（如已登记页源文件缺失）会拒绝导入；写入后再次跑一致性校验，异常自动回滚。
 - **线上 HTTP（在服务端 `enqueueSave` 串行队列内执行，与网页保存/Git 后台同步不并发）**：`POST /kb/api/agent/import`（Agent 写令牌 Bearer）和 `POST /kb/api/admin/import`（飞书管理员 session + CSRF），Body `{ "groupId": "venus", "dryRun": true }` 先毫秒级预检，再正式提交。正式导入成功后在队列内本地 commit → 构建（全部为 `.md` 且有 demo/API 产物时走 `content-only` 快路径，含 `.mdx` 走完整流水线）→ 原子切换 `current` release → 调度后台 Git 推送。`dryRun` 或目录无新文件时不构建、秒级返回。
 - **运维红线**：**不要在运行中的服务器 `/opt/rill-dev-kb/repo` 手工执行写模式 `portal.mjs import`**（会绕过服务串行队列、构建切换与后台 Git 推送）；线上批量登记一律走上述 HTTP 接口。
-- `verify` 共 **9 个阶段**：Skills 全目录校验 → portal 一致性校验 → 模板 `tsc`+Vite 构建校验 → 全仓 `tsc` → 单元测试 → 根构建+产物断言+搜索回归 → `/kb/` 子路径构建+产物断言+搜索回归 → 恢复干净根产物 `doc_build` → 清理 `doc_build_subpath`。
+- `verify` 共 **10 个阶段**：Skills 全目录校验 → portal 一致性校验 → 模板 `tsc`+Vite 构建校验 → 全仓 `tsc` → 单元测试 → 根构建+产物断言+搜索回归 → `/kb/` 子路径构建+产物断言+搜索回归 → 公开无市场变体 `/kb/` 构建+零泄漏断言+无市场搜索隔离测试 → 恢复干净根产物 `doc_build` → 清理子路径与公开变体产物目录。
+
+### 市场分析板块的网页可见权限（仅「游戏研发部-用户增长团队」）
+
+市场分析（`/market/...`）在网页端实行**严格的飞书组织架构准入**：只有飞书所属部门祖先链中存在连续两级 `游戏研发部` → `用户增长团队`（含其下属子部门成员）的登录飞书用户才能访问；**即使知识库管理员（`ADMIN_FEISHU_IDS`）不在该部门，也一样不能访问市场网页或编辑市场内容**。
+
+- **双构建产物隔离（不是仅隐藏菜单）**：每次发布（`publish-release.mjs` 或服务端保存/导入）会构建两份独立静态站并放在 `releases/<stamp>/` 下：`market/` 为完整版（含市场路由、侧边栏、主页卡片、搜索索引、JS bundle、`llms*.txt`），`public/` 为无市场公开版（路由、sitemap、侧边栏、主页、JS bundle、搜索索引 JSON、`llms*.txt` 全部物理不含市场页面内容，构建断言 `check-build.mjs` 会对所有 HTML/MD/TXT/JSON/JS 扫描市场正文与目录哨兵确保零泄漏）。
+- **请求分流**：服务端 `kb-server.mjs` 按请求者的部门判定结果选择目录视图——无权限用户请求任何非市场静态文件都从 `public/` 读取（侧边栏/主页/搜索看不到市场板块）；请求 `/market/*` 页面、`.md`、JSON 一律 403（HTML 请求返回干净的 403 说明页，不套用含市场链接的模板）。
+- **令牌与后台接口同步收紧**：通用只读 `KB_AGENT_API_TOKEN` 和 Agent 编辑令牌的 Bearer 头**不能**直接读取 `/market/*` 静态文件（必须飞书用户本人 session）；Agent 令牌调 `/api/agent/page|save|import` 涉及市场分组时，校验**令牌归属管理员 `open_id`** 的部门；`/api/admin/page|save|import` 同样校验当前管理员本人的部门（跨组「搬走」市场 slug 也会拦截）；`/api/admin/portal` 对非成员过滤市场分组。
+- **判定与缓存**：`server/market-access.mjs` 通过 `tenant_access_token` 调飞书 `contact/v3/users/:id`（取 `department_ids`）与 `contact/v3/departments/:id`（取 `name` 与 `parent_department_id` 逐级上溯）判定；按用户缓存 5 分钟（失败缓存 15 秒）+ 并发请求合并去重。**任何字段缺失（如未开通权限返回里没有 `department_ids`）或接口报错一律 fail-closed 拒绝访问**，并在 403 页给出区分「不在该部门」与「权限未配置完成」的明确原因。
+- **公开 GitHub 边界不变**：网页可见权限只保护线上网页与 HTTP 接口；`siskosun/rill-dev-kb` 是公开仓库，`docs/v1/market/` 源文件与 Git 历史在 GitHub 上仍公开可读。内部敏感经营数值、密钥不要写进市场正文或附件，应通过受控数据接口/内网平台获取。
+- 飞书应用需开通的权限与运维配置见 `deploy/online-server.md`「市场分析板块部门权限」一节。
 
 构建固定 `RSPRESS_PERSISTENT_CACHE=false`（Rspress 默认持久缓存的 `cacheDigest` 不含 `base`，跨根/子路径复用会污染链接前缀）；`clean-generated` 原子移出旧目录再尽力删除以兼容删除保护沙箱；`check-build.mjs` 按 `sitemap.xml` 全路由校验 HTML+`.md`、精确 base 前缀、demo 资源与 TypeDoc 页面。
 
@@ -76,6 +87,8 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 | `theme/portal-shared.ts` | 跨 Node 与浏览器的纯校验、catalog 更新、主页限量判定与分页纯函数 | 是 |
 | `theme/sidebar-tree.ts` | 按 `dir` 前缀推导侧边栏父子树、入口 link 与默认折叠规则（不写死 group id） | 是 |
 | `scripts/import-pages.ts` | 校验式批量导入核心（CLI 与服务端 HTTP 共用，原子提交/回滚，零 git 操作） | 是 |
+| `server/market-access.mjs` | 市场板块飞书部门链准入判定（部门 ID 上溯、TTL 缓存与并发合并、字段缺失 fail-closed） | 是 |
+| `scripts/release-variants.mjs` | 双视图构建与发布组装（`releases/<stamp>/market` 完整版 + `public` 无市场版） | 是 |
 | `theme/token-search.ts`、`theme/search-hooks.ts` | 中文搜索分词 AND 补丁与合并去重 | 是 |
 | `scripts/portal.mjs` / `portal-store.ts` | Agent/人共用 CLI 与 Node 源文件读写层 | 是 |
 | `scripts/edit-bridge.mjs` / `dev-with-edit.mjs` | 本地回环写入桥与 `edit:dev` 一键启动器 | 是 |
@@ -116,6 +129,6 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
 - `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，40 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接、市场分析顶层组四子目录嵌套与默认折叠及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
-- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，52 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 + 本地 bare Git 远端 + 真实 Chrome 与真实构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
+- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，58 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书与通讯录部门接口 + 本地 bare Git 远端 + 真实 Chrome 与真实双视图构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、市场板块按部门隔离（团队内可见/团队外 403 且 public 视图零市场链接/通用 token 401）、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
 
 两套脚本都可用环境变量 `PLAYWRIGHT_CORE_PATH` 或本地临时安装的 `playwright-core` 驱动本机 Chrome/Edge（路径用 `CHROME_PATH` 覆盖）。截图 `*.png` 输出在 `verification/`（gitignore，可随时用脚本重新生成）。

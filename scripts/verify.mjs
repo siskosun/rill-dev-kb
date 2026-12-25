@@ -8,15 +8,20 @@ import {
   runProcess,
 } from './proc-utils.mjs';
 
-function runEnv(kbBaseValue, fn) {
+function runEnv(kbBaseValue, fn, variantValue = '') {
   const prev = process.env.KB_BASE;
+  const prevVariant = process.env.KB_BUILD_VARIANT;
   if (kbBaseValue === undefined || kbBaseValue === '') delete process.env.KB_BASE;
   else process.env.KB_BASE = kbBaseValue;
+  if (variantValue === undefined || variantValue === '') delete process.env.KB_BUILD_VARIANT;
+  else process.env.KB_BUILD_VARIANT = variantValue;
   try {
     fn();
   } finally {
     if (prev === undefined) delete process.env.KB_BASE;
     else process.env.KB_BASE = prev;
+    if (prevVariant === undefined) delete process.env.KB_BUILD_VARIANT;
+    else process.env.KB_BUILD_VARIANT = prevVariant;
   }
 }
 
@@ -49,34 +54,47 @@ function runSearchTests(kbBaseValue) {
 }
 
 try {
-  console.log('=== [1/9] Skills 全目录同步与 frontmatter 校验 ===');
+  console.log('=== [1/10] Skills 全目录同步与 frontmatter 校验 ===');
   runNodeScript('scripts/sync-skills.mjs', ['--check']);
 
-  console.log('=== [2/9] 门户 catalog、派生文件与磁盘页面一致性校验 ===');
+  console.log('=== [2/10] 门户 catalog、派生文件与磁盘页面一致性校验 ===');
   runNodeScript('scripts/portal.mjs', ['check']);
 
-  console.log('=== [3/9] 游戏模板 tsc + Vite 构建校验 ===');
+  console.log('=== [3/10] 游戏模板 tsc + Vite 构建校验 ===');
   runNodeScript('scripts/check-templates.mjs');
 
-  console.log('=== [4/9] 全仓库 tsc 类型检查 ===');
+  console.log('=== [4/10] 全仓库 tsc 类型检查 ===');
   runTypecheck();
 
-  console.log('=== [5/9] 组件与门户逻辑单元测试 ===');
+  console.log('=== [5/10] 组件与门户逻辑单元测试 ===');
   runNodeScript('scripts/run-unit-tests.mjs');
 
-  console.log('=== [6/9] 根路径构建 + 产物断言 + 搜索回归 ===');
+  console.log('=== [6/10] 根路径构建 + 产物断言 + 搜索回归 ===');
   buildAndCheckFor('');
   runSearchTests('');
 
-  console.log('=== [7/9] 子路径（/kb/）构建 + 产物断言 + 搜索回归 ===');
+  console.log('=== [7/10] 子路径（/kb/）构建 + 产物断言 + 搜索回归 ===');
   buildAndCheckFor('kb');
   runSearchTests('kb');
 
-  console.log('=== [8/9] 恢复干净根路径构建产物（供本地 preview 使用） ===');
+  console.log('=== [8/10] 公开无市场变体构建（/kb/）+ 零泄漏断言 + 无市场搜索回归 ===');
+  runEnv('kb', () => {
+    runNodeScript('scripts/clean-generated.mjs', ['--keep-generated-assets']);
+    runRspressBuild({ skipTypeDoc: true });
+    const marketOut = path.join(projectRoot, 'doc_build_public_subpath', 'market');
+    if (fs.existsSync(marketOut)) fs.rmSync(marketOut, { recursive: true, force: true });
+    runNodeScript('scripts/check-build.mjs');
+    runProcess(process.execPath, ['--test', path.join(projectRoot, 'tests/search/public-search.test.mjs')], {
+      label: 'public variant search regression',
+    });
+  }, 'public');
+
+  console.log('=== [9/10] 恢复干净根路径构建产物（供本地 preview 使用） ===');
   buildAndCheckFor('');
 
-  console.log('=== [9/9] 清理子路径验证产物目录 ===');
+  console.log('=== [10/10] 清理子路径与公开变体验证产物目录 ===');
   retireDir(path.join(projectRoot, 'doc_build_subpath'));
+  retireDir(path.join(projectRoot, 'doc_build_public_subpath'));
 
   console.log('[verify] 全部门禁步骤通过');
 } catch (error) {

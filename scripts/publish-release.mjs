@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { buildDualVariantArtifacts, isReleaseDirValid } from './release-variants.mjs';
 
 function normalizeBasePath(raw) {
   const trimmed = String(raw ?? '/kb').trim().replace(/^\/+|\/+$/g, '');
@@ -87,7 +88,7 @@ if (rbIdx >= 0) {
     throw new Error(`非法 release 名称: ${name}`);
   }
   const targetAbs = path.resolve(releasesDir, name);
-  if (path.dirname(targetAbs) !== releasesDir || !fs.existsSync(path.join(targetAbs, 'index.html'))) {
+  if (path.dirname(targetAbs) !== releasesDir || !isReleaseDirValid(targetAbs)) {
     throw new Error(`目标 release 不存在或缺少 index.html: ${targetAbs}`);
   }
   switchSymlinkAtomic(targetAbs);
@@ -105,29 +106,59 @@ if (args.includes('--rollback-latest')) {
   process.exit(0);
 }
 
-const outDirName = basePath ? 'doc_build_subpath' : 'doc_build';
-const res = spawnSync(nodeBin, [path.join(repoDir, 'scripts', 'run-build.mjs')], {
-  cwd: repoDir,
-  env: {
-    ...process.env,
-    PATH: `${path.dirname(nodeBin)}${path.delimiter}${process.env.PATH || ''}`,
-    KB_BASE: basePath || '/',
-    RSPRESS_PERSISTENT_CACHE: 'false',
-    NODE_OPTIONS: '--max-old-space-size=1024',
-  },
-  stdio: 'inherit',
-  shell: false,
-});
-if (res.status !== 0) {
-  throw new Error(`构建失败（退出码 ${res.status}），current 未切换，线上继续服务旧版本`);
-}
+const execNode = (args, env, timeoutMs) =>
+  new Promise((resolve, reject) => {
+    const started = Date.now();
+    const child = spawn(nodeBin, args, {
+      cwd: repoDir,
+      env: { ...process.env, ...env },
+      shell: false,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => {
+      const s = d.toString('utf8');
+      stdout += s;
+      process.stdout.write(s);
+    });
+    child.stderr.on('data', (d) => {
+      const s = d.toString('utf8');
+      stderr += s;
+      process.stderr.write(s);
+    });
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+    }, timeoutMs);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, durationMs: Date.now() - started, stdout, stderr });
+    });
+  });
 
 const stamp = `${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
 const finalDir = path.join(releasesDir, stamp);
 const stagingDir = path.join(releasesDir, `.staging-${stamp}`);
 fs.mkdirSync(releasesDir, { recursive: true });
 fs.rmSync(stagingDir, { recursive: true, force: true });
-fs.cpSync(path.join(repoDir, outDirName), stagingDir, { recursive: true });
+
+const dual = await buildDualVariantArtifacts(execNode, {
+  repoDir,
+  nodeBin,
+  basePath,
+  fullContentOnly: false,
+  timeoutMs: Number(process.env.KB_BUILD_TIMEOUT_MS || 10 * 60 * 1000),
+  stagingDir,
+});
+if (!dual.ok) {
+  fs.rmSync(stagingDir, { recursive: true, force: true });
+  throw new Error(`双视图构建失败（variant=${dual.failedVariant}），current 未切换，线上继续服务旧版本`);
+}
+
 fs.renameSync(stagingDir, finalDir);
 switchSymlinkAtomic(finalDir);
 pruneOldReleases(stamp);

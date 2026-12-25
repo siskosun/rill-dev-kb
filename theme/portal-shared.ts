@@ -295,6 +295,40 @@ export function renderPortalIndexMdx(catalog: PortalCatalog): string {
   return lines.join('\n');
 }
 
+export function isMarketGroup(group: Pick<PortalGroup, 'id' | 'dir'>): boolean {
+  return group.id === 'market' || group.dir === 'market' || Boolean(group.dir && group.dir.startsWith('market/'));
+}
+
+export function isMarketItem(item: PortalItem): boolean {
+  if (item.type === 'page') {
+    return item.file.startsWith('market/') || item.route === '/market' || item.route.startsWith('/market/');
+  }
+  return false;
+}
+
+export function filterCatalogForMarketVisibility(catalog: PortalCatalog, canViewMarket: boolean): PortalCatalog {
+  if (canViewMarket) return catalog;
+  return {
+    ...catalog,
+    groups: catalog.groups
+      .filter((g) => !isMarketGroup(g))
+      .map((g) => ({ ...g, items: g.items.filter((i) => !isMarketItem(i)) })),
+  };
+}
+
+/**
+ * 判断一个站内 URL 或请求相对路径是否属于 /market 路由空间（兼容带 base 前缀与 .html/.md 后缀）。
+ */
+export function isMarketUrlPath(rawUrl: string, basePath = '/'): boolean {
+  if (typeof rawUrl !== 'string') return false;
+  let u = rawUrl.trim().split('#')[0].split('?')[0];
+  const b = basePath && basePath !== '/' ? '/' + basePath.replace(/^\/+|\/+$/g, '') : '';
+  if (b && (u === b || u.startsWith(b + '/'))) u = u.slice(b.length);
+  u = u.replace(/^\/+/, '');
+  u = u.replace(/\.(html|md)$/i, '').replace(/\/+$/, '');
+  return u === 'market' || u.startsWith('market/');
+}
+
 export function paginateItems<T>(items: readonly T[], pageIndex: number, pageSize = 50) {
   const size = Math.max(1, Math.floor(pageSize) || 1);
   const totalItems = items.length;

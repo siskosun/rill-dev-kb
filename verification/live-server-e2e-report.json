@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 132892,
-        "kbPort": 59296,
-        "proxyPort": 59298
+        "pid": 136628,
+        "kbPort": 61169,
+        "proxyPort": 61170
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:59298/kb/"
+        "finalUrl": "http://127.0.0.1:61170/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:59298/auth/callback"
+        "redirectUri": "http://127.0.0.1:61170/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:59298/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:61170/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:59298/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:61170/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -125,25 +125,25 @@
       "pass": true,
       "detail": {
         "buildMode": "content-only",
-        "buildDurationMs": 4586
+        "buildDurationMs": 12464
       }
     },
     {
-      "name": "快路径构建的新 release 完整复用了 API 文档与 demo 静态产物",
+      "name": "新 release 同时包含完整版 market/ 与无市场公开版 public/，公开版物理不含 market 目录且复用 API/demo 产物",
       "pass": true
     },
     {
       "name": "本地提交已立即 commit 且无需等待远端 push 即可返回",
       "pass": true,
       "detail": {
-        "headAfter1": "73f70f78"
+        "headAfter1": "11917d53"
       }
     },
     {
       "name": "后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐",
       "pass": true,
       "detail": {
-        "remoteHeadAfter1": "73f70f78"
+        "remoteHeadAfter1": "11917d53"
       }
     },
     {
@@ -174,8 +174,8 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225071746-dc6827",
-          "20261225071753-e0b018",
+          "20261225074229-a0a5fd",
+          "20261225074245-54c371",
           "initial"
         ]
       }
@@ -220,7 +220,7 @@
         "status": 200,
         "via": "agent-token",
         "buildMode": "content-only",
-        "buildDurationMs": 4813
+        "buildDurationMs": 12188
       }
     },
     {
@@ -263,6 +263,20 @@
       "pass": true
     },
     {
+      "name": "部门在「游戏研发部-用户增长团队」的管理员可正常访问市场分析页面",
+      "pass": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "部门内成员可读取市场页面 Markdown",
+      "pass": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
       "name": "网页端退出飞书登录后 Cookie 与服务端会话均失效",
       "pass": true,
       "detail": {
@@ -288,6 +302,32 @@
     {
       "name": "越权请求未写入仓库 catalog",
       "pass": true
+    },
+    {
+      "name": "非「游戏研发部-用户增长团队」登录员工访问市场 HTML 返回 403",
+      "pass": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "非团队成员读取市场 .md 同样 403 且不返回正文",
+      "pass": true,
+      "detail": {
+        "status": 403
+      }
+    },
+    {
+      "name": "非团队成员拿到的 public 首页不含任何市场链接",
+      "pass": true,
+      "detail": {}
+    },
+    {
+      "name": "旧只读 KB_AGENT_API_TOKEN 访问受限市场 Markdown 返回 401",
+      "pass": true,
+      "detail": {
+        "status": 401
+      }
     },
     {
       "name": "管理员账号在手机浏览器上仍按试玩台规则只读",

@@ -36,7 +36,7 @@
 
 ## 常用命令
 
-- `npm run verify`：完整 **9 阶段**门禁 = Skills 校验 → portal 一致性校验 → 模板构建校验 → `tsc` → 单测 → 根路径构建+断言+搜索回归 → `/kb/` 子路径构建+断言+搜索回归 → 恢复干净根产物 → 清理 `doc_build_subpath`。
+- `npm run verify`：完整 **10 阶段**门禁 = Skills 校验 → portal 一致性校验 → 模板构建校验 → `tsc` → 单测 → 根路径构建+断言+搜索回归 → `/kb/` 子路径构建+断言+搜索回归 → 公开无市场变体（`KB_BUILD_VARIANT=public`）`/kb/` 构建+零泄漏断言+搜索隔离 → 恢复干净根产物 → 清理 `doc_build_subpath` 与 `doc_build_public_subpath`。
 - `npm run build`：单目标干净构建（前置 `tsc`、原子清理、demo 构建、`RSPRESS_PERSISTENT_CACHE=false` 的 `rspress build`、全路由产物断言）。
 - `npm test`：运行 `tests/unit/*.test.ts` 与 `*.test.mjs`（由 `scripts/run-unit-tests.mjs` 显式枚举文件传给 `node --test`，兼容 Node 22/26）。
 - `npm run edit:dev`：管理员本机网页实时编辑（启动 Rspress dev 4173 + 本地回环写入桥 127.0.0.1:4175）。**不要把 `edit:dev` 或 `edit:bridge` 作为线上公开服务部署。**
@@ -53,7 +53,8 @@
 4. **引代码不抄代码**：`.mdx` 用 ` ```ts file="<root>/components/xxx.ts" ` 引入源码（整文件引入，长文件拆小模块）。
 5. **权限与提交**：未经用户明确授权，不执行 `git add` / `git commit` / `git push`。本地写入桥写盘仅改源文件，不自动 git commit。
 6. **测试语法**：`components/` 与 `tests/unit/` 不使用 TS `enum`/`namespace`/参数属性；`.mjs` 脚本（含 `server/*.mjs`、`scripts/*.mjs`）只写纯 JS，不写 TS 类型标注或 `as` 强转；`.ts` 文件才用 TS 语法，且线上 Node 22 原生加载 `.ts` 依赖时不得含非擦除语法（enum/namespace/参数属性）。
-7. **线上服务安全边界**：`server/auth.mjs` 的 `getClientIp`、`classifyClient`、`checkMutationOrigin` 规则与试玩台 `wanba-game-shelf/security.mjs` 对齐——改动前先看 `deploy/online-server.md` 和 `tests/unit/auth-server.test.mjs`，不得放宽 `isAdmin` 判定（`ADMIN_FEISHU_IDS` 只存飞书 `open_id`）。本地 `edit-bridge.mjs` 只能绑 `127.0.0.1`，绝不能挂到线上。Agent 写令牌只能调 `/api/agent/*`（含 `save`/`page`/`me`/`upload`/`validate`/`import`）和静态读取，**绝不能**允许它调用 `/api/admin/*`（含管理上传接口）或签发/吊销令牌；`/api/admin/upload`、`/api/admin/validate` 必须走飞书会话 + CSRF（上传请求 Content-Type 为 `application/octet-stream`，`checkMutationOrigin` 第 5 参数已支持）。Caddy 中普通 `/kb` 请求体上限 2MB，两个 upload 路径单独设为 22MB，修改上传大小上限时需同步调整 Caddy `request_body` 与 `KB_MAX_UPLOAD_BYTES`。
+7. **线上服务安全边界**：`server/auth.mjs` 的 `getClientIp`、`classifyClient`、`checkMutationOrigin` 规则与试玩台 `wanba-game-shelf/security.mjs` 对齐——改动前先看 `deploy/online-server.md` 和 `tests/unit/auth-server.test.mjs`，不得放宽 `isAdmin` 判定（`ADMIN_FEISHU_IDS` 只存飞书 `open_id`）。
+   - **市场板块部门可见权限（硬约束，fail-closed）**：市场分析（`market` 及 `dir` 为 `market/` 开头的分组，路由 `/market/...`）网页仅对飞书部门祖先链含连续 `游戏研发部/用户增长团队`（`KB_MARKET_DEPARTMENT_PATH`）的成员开放——由 `server/market-access.mjs` 按 `open_id` 实时查询飞书 `department_ids` 与部门 `name`/`parent_department_id` 链判定（缓存 5 分钟，失败 15 秒，字段缺失/接口失败一律拒绝）。**管理员不在该部门同样无权限**；通用 `KB_AGENT_API_TOKEN` 与 Bearer 令牌不能直接读 `/market/*` 静态文件；`/api/agent/page|save|import` 与 `/api/admin/page|save|import|portal` 均按操作者/令牌归属人的部门判定。严禁把市场内容混回单一静态产物视图：线上每个 release 必须含 `market/`（完整版）与 `public/`（无市场版，由 `KB_BUILD_VARIANT=public` 构建，`check-build.mjs` 强制校验哨兵零泄漏），无权限请求的非市场静态文件只能读 `public/`。本地 `edit-bridge.mjs` 只能绑 `127.0.0.1`，绝不能挂到线上。Agent 写令牌只能调 `/api/agent/*`（含 `save`/`page`/`me`/`upload`/`validate`/`import`）和静态读取，**绝不能**允许它调用 `/api/admin/*`（含管理上传接口）或签发/吊销令牌；`/api/admin/upload`、`/api/admin/validate` 必须走飞书会话 + CSRF（上传请求 Content-Type 为 `application/octet-stream`，`checkMutationOrigin` 第 5 参数已支持）。Caddy 中普通 `/kb` 请求体上限 2MB，两个 upload 路径单独设为 22MB，修改上传大小上限时需同步调整 Caddy `request_body` 与 `KB_MAX_UPLOAD_BYTES`。
 
 ## 浏览器支持策略
 

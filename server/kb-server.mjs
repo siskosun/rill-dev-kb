@@ -16,6 +16,20 @@ import { writeUploadedFileToRepo } from './upload-store.mjs';
 import { validateSavePayloadForKb } from './validate-content.ts';
 import { applySavePayload, loadCatalog, readPageForEditor } from '../scripts/portal-store.ts';
 import { importDirectoryToCatalog } from '../scripts/import-pages.ts';
+import { createMarketAccessService } from './market-access.mjs';
+import { buildDualVariantArtifacts, isReleaseDirValid, resolveVariantRootFromRelease } from '../scripts/release-variants.mjs';
+import { filterCatalogForMarketVisibility, isMarketGroup, isMarketUrlPath } from '../theme/portal-shared.ts';
+
+function escapeHtmlText(raw) {
+  return String(raw || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function buildMarketForbiddenHtml({ reason, teamLabel, homeHref }) {
+  const safeReason = escapeHtmlText(reason || '当前账号无访问权限');
+  const safeTeam = escapeHtmlText(teamLabel);
+  const safeHome = escapeHtmlText(homeHref || '/');
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>无权访问 · 市场分析</title><style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f8fb;color:#1f2937;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;box-sizing:border-box}.card{max-width:520px;width:100%;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:28px 32px;box-sizing:border-box;box-shadow:0 6px 24px rgba(15,23,42,.06)}h1{margin:0 0 14px;font-size:1.25rem}.code{color:#dc2626;font-weight:700;font-size:.85rem;margin-bottom:8px}p{margin:10px 0;line-height:1.7;color:#4b5563;font-size:.94rem}.team{color:#111827;font-weight:600}a.btn{display:inline-block;margin-top:18px;padding:8px 16px;border-radius:8px;background:#111827;color:#fff;text-decoration:none;font-size:.9rem}</style></head><body><main class="card"><div class="code">403 · 无访问权限</div><h1>市场分析板块</h1><p>本板块仅限飞书组织架构「<span class="team">${safeTeam}</span>」成员访问。</p><p>${safeReason}</p><p>如刚完成部门调整，组织架构同步与缓存可能需要几分钟生效；如确认属于该团队仍无法访问，请联系飞书应用管理员检查通讯录权限与数据范围。</p><a class="btn" href="${safeHome}">返回知识库首页</a></main></body></html>`;
+}
 
 const CSP_VALUE = [
   "default-src 'self'",
@@ -263,12 +277,12 @@ function switchSymlinkAtomic(currentLink, targetAbs) {
 function resolveCurrentReleaseDir(config) {
   try {
     const real = fs.realpathSync(config.currentLink);
-    if (fs.existsSync(path.join(real, 'index.html'))) return real;
+    if (isReleaseDirValid(real)) return real;
   } catch {
     // current 不存在时尝试 initial
   }
   const initialDir = path.join(config.releasesDir, 'initial');
-  if (fs.existsSync(path.join(initialDir, 'index.html'))) return fs.realpathSync(initialDir);
+  if (isReleaseDirValid(initialDir)) return fs.realpathSync(initialDir);
   return null;
 }
 
@@ -347,6 +361,12 @@ export function createKbServer(options) {
   const agentTokens = options.agentTokens || createAgentTokenStore({
     filePath: path.join(config.dataDir, 'agent-tokens.json'),
     adminFeishuIdsGetter: () => config.adminFeishuIds,
+    now,
+  });
+
+  const marketAccess = options.marketAccess || createMarketAccessService({
+    config,
+    fetchImpl: options.fetchImpl || fetch,
     now,
   });
 
@@ -552,7 +572,124 @@ export function createKbServer(options) {
     }
   };
 
+  function catalogTouchesMarket(catalog, { groupId, dir, slug, newGroupDir }) {
+    if (newGroupDir && String(newGroupDir).trim() === 'market') return true;
+    for (const g of catalog.groups) {
+      const matchById = groupId && (g.id === groupId || g.title === groupId);
+      const matchByDir = dir && g.dir && g.dir === String(dir).replace(/^\/+|\/+$/g, '');
+      if ((matchById || matchByDir) && isMarketGroup(g)) return true;
+    }
+    if (slug) {
+      for (const g of catalog.groups) {
+        for (const item of g.items) {
+          if (item.type === 'page' && item.slug === slug) {
+            if (isMarketGroup(g) || item.file.startsWith('market/') || item.route === '/market' || item.route.startsWith('/market/')) {
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  async function requireMarketPermission(openId) {
+    if (config.authMode !== 'feishu') return;
+    const mk = await marketAccess.check(openId || '');
+    if (!mk.allowed) {
+      throw Object.assign(new Error(mk.reason || '无市场分析板块访问权限'), { statusCode: 403 });
+    }
+  }
+
+  async function assertPayloadMarketAllowed(payload, openId) {
+    if (config.authMode !== 'feishu') return;
+    const catalog = loadCatalog(config.repoDir);
+    if (catalogTouchesMarket(catalog, {
+      groupId: payload?.groupId ? String(payload.groupId) : '',
+      slug: payload?.slug ? String(payload.slug) : '',
+      newGroupDir: payload?.newGroup && typeof payload.newGroup.dir === 'string' ? payload.newGroup.dir : '',
+    })) {
+      await requireMarketPermission(openId);
+    }
+  }
+
+  async function runDualBuildAndSwitch({ fullContentOnly, buildMode, session, gitCommitSha }) {
+    const execNode = (args, env, timeoutMs) =>
+      runChild(config.nodeBin, args, {
+        cwd: config.repoDir,
+        env: { ...process.env, ...env },
+        timeoutMs,
+      });
+    const stamp = `${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
+    const stagingDir = path.join(config.releasesDir, `.staging-${stamp}`);
+    const finalReleaseDir = path.join(config.releasesDir, stamp);
+    fs.mkdirSync(config.releasesDir, { recursive: true });
+    fs.rmSync(stagingDir, { recursive: true, force: true });
+
+    const dual = await buildDualVariantArtifacts(execNode, {
+      repoDir: config.repoDir,
+      nodeBin: config.nodeBin,
+      basePath: config.basePath || '/',
+      fullContentOnly,
+      timeoutMs: config.buildTimeoutMs,
+      stagingDir,
+    });
+    const logStamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const logFile = path.join(config.dataDir, 'logs', `build-${logStamp}.log`);
+    const logText = dual.results
+      .map((r) => `$ build variant=${r.variant} (code=${r.code}, ${r.durationMs}ms)\n${r.stdout}\n--- STDERR ---\n${r.stderr}\n`)
+      .join('\n');
+    try {
+      fs.writeFileSync(logFile, logText, { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      // 日志写失败不影响结果判断
+    }
+
+    if (!dual.ok) {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      const failedRes = dual.results[dual.results.length - 1] || { stdout: '', stderr: '' };
+      return {
+        ok: false,
+        buildMode,
+        buildDurationMs: dual.durationMs,
+        releaseName: '',
+        failedVariant: dual.failedVariant,
+        logTail: tailText(`${failedRes.stderr}\n${failedRes.stdout}`, 5000),
+        logName: path.basename(logFile),
+      };
+    }
+
+    fs.renameSync(stagingDir, finalReleaseDir);
+    switchSymlinkAtomic(config.currentLink, finalReleaseDir);
+    pruneOldReleases(config, stamp);
+
+    lastPublish = {
+      release: stamp,
+      at: new Date().toISOString(),
+      by: session?.name || 'Agent',
+      gitCommitSha,
+      gitPushed: false,
+      buildMode,
+      buildDurationMs: dual.durationMs,
+    };
+    try {
+      fs.writeFileSync(stateFile, JSON.stringify(lastPublish, null, 2), { encoding: 'utf8', mode: 0o600 });
+    } catch {
+      // 忽略状态文件写入失败
+    }
+    return {
+      ok: true,
+      buildMode,
+      buildDurationMs: dual.durationMs,
+      releaseName: stamp,
+      failedVariant: '',
+      logTail: '',
+      logName: path.basename(logFile),
+    };
+  }
+
   async function performSave(payload, session) {
+    await assertPayloadMarketAllowed(payload, session?.openId);
     const saved = applySavePayload(payload, config.repoDir);
     const warnings = [];
     const gitInfo = { committed: false, commitSha: '', pushed: false };
@@ -605,33 +742,17 @@ export function createKbServer(options) {
     let buildDurationMs = 0;
     let buildMode = 'none';
     if (config.autoBuild) {
-      buildMode = shouldUseContentBuild(saved, config.repoDir, config.fastContentBuild) ? 'content-only' : 'full';
-      const buildEnv = {
-        ...process.env,
-        PATH: `${path.dirname(config.nodeBin)}${path.delimiter}${process.env.PATH || ''}`,
-        KB_BASE: config.basePath || '/',
-        RSPRESS_PERSISTENT_CACHE: 'false',
-        NODE_OPTIONS: '--max-old-space-size=1024',
-      };
-      const buildArgs = [path.join(config.repoDir, 'scripts', 'run-build.mjs')];
-      if (buildMode === 'content-only') buildArgs.push('--content-only');
-      const build = await runChild(config.nodeBin, buildArgs, {
-        cwd: config.repoDir,
-        env: buildEnv,
-        timeoutMs: config.buildTimeoutMs,
+      const fullContentOnly = shouldUseContentBuild(saved, config.repoDir, config.fastContentBuild);
+      buildMode = fullContentOnly ? 'content-only' : 'full';
+      const built = await runDualBuildAndSwitch({
+        fullContentOnly,
+        buildMode,
+        session,
+        gitCommitSha: gitInfo.commitSha,
       });
-      buildDurationMs = build.durationMs;
-
-      const logStamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const logFile = path.join(config.dataDir, 'logs', `build-${logStamp}.log`);
-      const logText = `$ build run-build.mjs (code=${build.code}, ${build.durationMs}ms)\n${build.stdout}\n--- STDERR ---\n${build.stderr}\n`;
-      try {
-        fs.writeFileSync(logFile, logText, { encoding: 'utf8', mode: 0o600 });
-      } catch {
-        // 日志写失败不影响结果判断
-      }
-
-      if (build.code !== 0) {
+      buildDurationMs = built.buildDurationMs;
+      releaseName = built.releaseName;
+      if (!built.ok) {
         return {
           httpStatus: 500,
           body: {
@@ -646,39 +767,11 @@ export function createKbServer(options) {
             writtenFiles: saved.writtenFiles,
             catalog: saved.catalog,
             warnings,
-            error: `源文件已写入仓库${gitInfo.committed ? '并提交 Git' : ''}，但构建未通过，线上仍显示上一版本。`,
-            buildLogTail: tailText(`${build.stderr}\n${build.stdout}`, 5000),
-            buildLogName: path.basename(logFile),
+            error: `源文件已写入仓库${gitInfo.committed ? '并提交 Git' : ''}，但${built.failedVariant === 'public' ? '公开视图' : '完整视图'}构建未通过，线上仍显示上一版本。`,
+            buildLogTail: built.logTail,
+            buildLogName: built.logName,
           },
         };
-      }
-
-      const stamp = `${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
-      releaseName = stamp;
-      const outDirName = config.basePath ? 'doc_build_subpath' : 'doc_build';
-      const srcOut = path.join(config.repoDir, outDirName);
-      const stagingDir = path.join(config.releasesDir, `.staging-${stamp}`);
-      const finalReleaseDir = path.join(config.releasesDir, stamp);
-      fs.mkdirSync(config.releasesDir, { recursive: true });
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      fs.cpSync(srcOut, stagingDir, { recursive: true });
-      fs.renameSync(stagingDir, finalReleaseDir);
-      switchSymlinkAtomic(config.currentLink, finalReleaseDir);
-      pruneOldReleases(config, stamp);
-
-      lastPublish = {
-        release: releaseName,
-        at: new Date().toISOString(),
-        by: session?.name || 'Agent',
-        gitCommitSha: gitInfo.commitSha,
-        gitPushed: gitInfo.pushed,
-        buildMode,
-        buildDurationMs,
-      };
-      try {
-        fs.writeFileSync(stateFile, JSON.stringify(lastPublish, null, 2), { encoding: 'utf8', mode: 0o600 });
-      } catch {
-        // 忽略状态文件写入失败
       }
     }
 
@@ -721,6 +814,18 @@ export function createKbServer(options) {
         httpStatus: 400,
         body: { ok: false, error: '请提供 groupId（分组 id 或名称）或 dir（分组目录路径，如 venus、market 或 market/cognition）', imported: [], skipped: [] },
       };
+    }
+    if (config.authMode === 'feishu') {
+      const catNow = loadCatalog(config.repoDir);
+      if (catalogTouchesMarket(catNow, { groupId, dir })) {
+        const mk = await marketAccess.check(session?.openId || '');
+        if (!mk.allowed) {
+          return {
+            httpStatus: 403,
+            body: { ok: false, error: mk.reason, imported: [], skipped: [], published: false, gitCommitted: false },
+          };
+        }
+      }
     }
     const partial = input.partial === true;
     const dryRun = input.dryRun === true;
@@ -818,33 +923,17 @@ export function createKbServer(options) {
     if (config.autoBuild) {
       const allPlainMd = result.imported.every((item) => item.file.endsWith('.md'));
       const probe = { kind: 'page', item: { file: result.imported[0].file } };
-      buildMode = allPlainMd && shouldUseContentBuild(probe, config.repoDir, config.fastContentBuild) ? 'content-only' : 'full';
-      const buildEnv = {
-        ...process.env,
-        PATH: `${path.dirname(config.nodeBin)}${path.delimiter}${process.env.PATH || ''}`,
-        KB_BASE: config.basePath || '/',
-        RSPRESS_PERSISTENT_CACHE: 'false',
-        NODE_OPTIONS: '--max-old-space-size=1024',
-      };
-      const buildArgs = [path.join(config.repoDir, 'scripts', 'run-build.mjs')];
-      if (buildMode === 'content-only') buildArgs.push('--content-only');
-      const build = await runChild(config.nodeBin, buildArgs, {
-        cwd: config.repoDir,
-        env: buildEnv,
-        timeoutMs: config.buildTimeoutMs,
+      const fullContentOnly = Boolean(allPlainMd && shouldUseContentBuild(probe, config.repoDir, config.fastContentBuild));
+      buildMode = fullContentOnly ? 'content-only' : 'full';
+      const built = await runDualBuildAndSwitch({
+        fullContentOnly,
+        buildMode,
+        session,
+        gitCommitSha: gitInfo.commitSha,
       });
-      buildDurationMs = build.durationMs;
-
-      const logStamp = new Date().toISOString().replace(/[:.]/g, '-');
-      const logFile = path.join(config.dataDir, 'logs', `build-${logStamp}.log`);
-      const logText = `$ build run-build.mjs (import, code=${build.code}, ${build.durationMs}ms)\n${build.stdout}\n--- STDERR ---\n${build.stderr}\n`;
-      try {
-        fs.writeFileSync(logFile, logText, { encoding: 'utf8', mode: 0o600 });
-      } catch {
-        // 日志写失败不影响结果判断
-      }
-
-      if (build.code !== 0) {
+      buildDurationMs = built.buildDurationMs;
+      releaseName = built.releaseName;
+      if (!built.ok) {
         if (config.gitPush && config.gitAutoCommit) scheduleGitSync();
         return {
           httpStatus: 500,
@@ -860,39 +949,11 @@ export function createKbServer(options) {
             buildDurationMs,
             catalog: result.catalog,
             warnings,
-            error: `已导入 ${result.imported.length} 篇并写入源文件${gitInfo.committed ? '并提交 Git' : ''}，但构建未通过，线上仍显示上一版本。`,
-            buildLogTail: tailText(`${build.stderr}\n${build.stdout}`, 5000),
-            buildLogName: path.basename(logFile),
+            error: `已导入 ${result.imported.length} 篇并写入源文件${gitInfo.committed ? '并提交 Git' : ''}，但${built.failedVariant === 'public' ? '公开视图' : '完整视图'}构建未通过，线上仍显示上一版本。`,
+            buildLogTail: built.logTail,
+            buildLogName: built.logName,
           },
         };
-      }
-
-      const stamp = `${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
-      releaseName = stamp;
-      const outDirName = config.basePath ? 'doc_build_subpath' : 'doc_build';
-      const srcOut = path.join(config.repoDir, outDirName);
-      const stagingDir = path.join(config.releasesDir, `.staging-${stamp}`);
-      const finalReleaseDir = path.join(config.releasesDir, stamp);
-      fs.mkdirSync(config.releasesDir, { recursive: true });
-      fs.rmSync(stagingDir, { recursive: true, force: true });
-      fs.cpSync(srcOut, stagingDir, { recursive: true });
-      fs.renameSync(stagingDir, finalReleaseDir);
-      switchSymlinkAtomic(config.currentLink, finalReleaseDir);
-      pruneOldReleases(config, stamp);
-
-      lastPublish = {
-        release: releaseName,
-        at: new Date().toISOString(),
-        by: session?.name || 'Agent',
-        gitCommitSha: gitInfo.commitSha,
-        gitPushed: gitInfo.pushed,
-        buildMode,
-        buildDurationMs,
-      };
-      try {
-        fs.writeFileSync(stateFile, JSON.stringify(lastPublish, null, 2), { encoding: 'utf8', mode: 0o600 });
-      } catch {
-        // 忽略状态文件写入失败
       }
     }
 
@@ -1044,6 +1105,7 @@ export function createKbServer(options) {
           return;
         }
         const blockReason = session ? auth.getWriteBlockedReason(client, session) : auth.getWriteBlockedReason(client, null);
+        const mkInfo = await marketAccess.check(session?.openId || '');
         sendJson(res, 200, {
           ok: true,
           mode: 'live',
@@ -1053,6 +1115,12 @@ export function createKbServer(options) {
           isAdmin: client.isAdmin,
           canWrite: client.isAdmin,
           canAccessPc: client.canWrite,
+          marketAccess: {
+            allowed: mkInfo.allowed,
+            code: mkInfo.code,
+            reason: mkInfo.reason,
+            requiredTeam: marketAccess.requiredTeamLabel,
+          },
           csrfToken: session ? session.csrfToken : '',
           expiresAt: session ? session.expiresAt : null,
           writeBlockedReason: blockReason,
@@ -1091,6 +1159,13 @@ export function createKbServer(options) {
 
         if (req.method === 'GET' && rel === '/api/agent/page') {
           try {
+            const catalogNow = loadCatalog(config.repoDir);
+            if (catalogTouchesMarket(catalogNow, {
+              groupId: String(url.searchParams.get('group') || ''),
+              slug: String(url.searchParams.get('slug') || ''),
+            })) {
+              await requireMarketPermission(actor.openId || '');
+            }
             const data = readPageForEditor(
               String(url.searchParams.get('group') || ''),
               String(url.searchParams.get('slug') || ''),
@@ -1098,7 +1173,7 @@ export function createKbServer(options) {
             );
             sendJson(res, 200, { ok: true, page: data });
           } catch (error) {
-            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -1126,7 +1201,7 @@ export function createKbServer(options) {
             );
             sendJson(res, outcome.httpStatus, { ...outcome.body, via: 'agent-token' });
           } catch (error) {
-            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -1191,7 +1266,7 @@ export function createKbServer(options) {
             );
             sendJson(res, outcome.httpStatus, { ...outcome.body, via: 'agent-token' });
           } catch (error) {
-            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -1219,7 +1294,8 @@ export function createKbServer(options) {
             sendJson(res, 403, { ok: false, error: '禁止跨站读取' });
             return;
           }
-          sendJson(res, 200, { ok: true, catalog: loadCatalog(config.repoDir) });
+          const mkInfo = await marketAccess.check(session?.openId || '');
+          sendJson(res, 200, { ok: true, catalog: filterCatalogForMarketVisibility(loadCatalog(config.repoDir), mkInfo.allowed) });
           return;
         }
 
@@ -1233,6 +1309,13 @@ export function createKbServer(options) {
             return;
           }
           try {
+            const catalogNow = loadCatalog(config.repoDir);
+            if (catalogTouchesMarket(catalogNow, {
+              groupId: String(url.searchParams.get('group') || ''),
+              slug: String(url.searchParams.get('slug') || ''),
+            })) {
+              await requireMarketPermission(session?.openId || '');
+            }
             const data = readPageForEditor(
               String(url.searchParams.get('group') || ''),
               String(url.searchParams.get('slug') || ''),
@@ -1240,7 +1323,7 @@ export function createKbServer(options) {
             );
             sendJson(res, 200, { ok: true, page: data });
           } catch (error) {
-            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -1303,7 +1386,7 @@ export function createKbServer(options) {
               message: '令牌已生成。完整令牌仅此一次返回，服务器只保存哈希，请立即复制保存。',
             });
           } catch (error) {
-            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -1395,7 +1478,7 @@ export function createKbServer(options) {
             const outcome = await enqueueSave(() => performImport(payload, session));
             sendJson(res, outcome.httpStatus, outcome.body);
           } catch (error) {
-            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -1421,7 +1504,7 @@ export function createKbServer(options) {
             const outcome = await enqueueSave(() => performSave(payload, session));
             sendJson(res, outcome.httpStatus, outcome.body);
           } catch (error) {
-            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
           }
           return;
         }
@@ -1459,10 +1542,26 @@ export function createKbServer(options) {
         }
       }
 
+      const isMarketStatic = isMarketUrlPath(rel, '/');
+      const accept = String(req.headers.accept || '');
+      const relExt = path.posix.extname(rel);
+      const isPageRequest = accept.includes('text/html') || relExt === '' || relExt === '.html' || relExt === '.md';
+
+      if (isMarketStatic && config.authMode === 'feishu' && !session) {
+        // 市场页面不接受通用只读 token 或 Bearer 令牌直读，必须是飞书用户本人会话
+        if (!authorization && isPageRequest) {
+          const nextTarget = `${rawPath}${url.search}`;
+          res.statusCode = 302;
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('Location', `${base}/auth/login?next=${encodeURIComponent(nextTarget)}`);
+          res.end();
+        } else {
+          sendJson(res, 401, { ok: false, error: '市场分析板块须由飞书用户本人登录并按所属团队鉴权访问，不支持通用 Bearer token' }, { 'WWW-Authenticate': 'Bearer' });
+        }
+        return;
+      }
+
       if (!agentAuthorized && config.authMode === 'feishu' && !session) {
-        const accept = String(req.headers.accept || '');
-        const ext = path.posix.extname(rel);
-        const isPageRequest = accept.includes('text/html') || ext === '' || ext === '.html' || ext === '.md';
         if (isPageRequest) {
           const nextTarget = `${rawPath}${url.search}`;
           res.statusCode = 302;
@@ -1471,6 +1570,24 @@ export function createKbServer(options) {
           res.end();
         } else {
           sendJson(res, 401, { ok: false, error: '请先登录飞书' });
+        }
+        return;
+      }
+
+      const mkCheck = await marketAccess.check(session?.openId || '');
+      if (isMarketStatic && !mkCheck.allowed) {
+        const wantsJsonMarket = accept.includes('application/json') || relExt === '.json' || Boolean(authorization);
+        if (wantsJsonMarket) {
+          sendJson(res, 403, { ok: false, error: mkCheck.reason, code: mkCheck.code });
+        } else {
+          res.statusCode = 403;
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', 'private, no-store');
+          res.end(buildMarketForbiddenHtml({
+            reason: mkCheck.reason,
+            teamLabel: marketAccess.requiredTeamLabel,
+            homeHref: `${base || ''}/`,
+          }));
         }
         return;
       }
@@ -1491,6 +1608,15 @@ export function createKbServer(options) {
         return;
       }
       const releaseRoot = fs.realpathSync(releaseDir);
+      // 非市场路径：有市场权限的用户看完整版（含市场侧边栏/主页/搜索），无权限用户看公开无市场版。
+      // 只允许从完整版回退到公开版，绝不允许无权限请求回退读取完整版目录。
+      const primaryRoot = resolveVariantRootFromRelease(releaseRoot, (isMarketStatic || mkCheck.allowed) ? 'market' : 'public');
+      const fallbackPublicRoot = !isMarketStatic && mkCheck.allowed
+        ? resolveVariantRootFromRelease(releaseRoot, 'public')
+        : null;
+      const rootsToTry = [primaryRoot];
+      if (fallbackPublicRoot && fallbackPublicRoot !== primaryRoot) rootsToTry.push(fallbackPublicRoot);
+
       const cleanRel = rel.replace(/^\/+/, '');
       let candidates;
       if (cleanRel === '') {
@@ -1503,36 +1629,38 @@ export function createKbServer(options) {
         candidates = [`${cleanRel}.html`, `${cleanRel}/index.html`];
       }
 
-      for (const candidate of candidates) {
-        const abs = path.resolve(releaseRoot, candidate);
-        if (abs !== releaseRoot && !abs.startsWith(releaseRoot + path.sep)) continue;
-        let stat;
-        try {
-          stat = fs.statSync(abs);
-        } catch {
-          continue;
-        }
-        if (!stat.isFile()) continue;
-        let realFile;
-        try {
-          realFile = fs.realpathSync(abs);
-        } catch {
-          continue;
-        }
-        if (!realFile.startsWith(releaseRoot + path.sep)) continue;
+      for (const rootDir of rootsToTry) {
+        for (const candidate of candidates) {
+          const abs = path.resolve(rootDir, candidate);
+          if (abs !== rootDir && !abs.startsWith(rootDir + path.sep)) continue;
+          let stat;
+          try {
+            stat = fs.statSync(abs);
+          } catch {
+            continue;
+          }
+          if (!stat.isFile()) continue;
+          let realFile;
+          try {
+            realFile = fs.realpathSync(abs);
+          } catch {
+            continue;
+          }
+          if (!realFile.startsWith(rootDir + path.sep)) continue;
 
-        const ext = path.extname(candidate).toLowerCase();
-        const mime = MIME_TYPES[ext] || 'application/octet-stream';
-        const isHtml = ext === '.html' || ext === '.htm';
-        const isMdOrMeta = ext === '.md' || ext === '.txt' || ext === '.json' || ext === '.xml' || cleanRel.startsWith('api/');
-        const isStaticAsset = cleanRel.startsWith('static/') || cleanRel.startsWith('demos/') && ext !== '.html';
-        const cacheControl = isHtml || isMdOrMeta
-          ? 'private, no-store'
-          : isStaticAsset
-            ? 'private, max-age=31536000, immutable'
-            : 'private, max-age=3600';
-        serveStaticFile(req, res, realFile, mime, cacheControl);
-        return;
+          const ext = path.extname(candidate).toLowerCase();
+          const mime = MIME_TYPES[ext] || 'application/octet-stream';
+          const isHtml = ext === '.html' || ext === '.htm';
+          const isMdOrMeta = ext === '.md' || ext === '.txt' || ext === '.json' || ext === '.xml' || cleanRel.startsWith('api/');
+          const isStaticAsset = cleanRel.startsWith('static/') || cleanRel.startsWith('demos/') && ext !== '.html';
+          const cacheControl = isHtml || isMdOrMeta
+            ? 'private, no-store'
+            : isStaticAsset
+              ? 'private, max-age=31536000, immutable'
+              : 'private, max-age=3600';
+          serveStaticFile(req, res, realFile, mime, cacheControl);
+          return;
+        }
       }
 
       const wantsJson = String(req.headers.accept || '').includes('application/json');
@@ -1552,7 +1680,7 @@ export function createKbServer(options) {
   server.headersTimeout = 60_000;
   server.keepAliveTimeout = 65_000;
 
-  return { server, config, auth, agentTokens, gitSyncState, scheduleGitSync };
+  return { server, config, auth, agentTokens, gitSyncState, scheduleGitSync, marketAccess };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

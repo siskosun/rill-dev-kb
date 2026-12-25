@@ -1,6 +1,8 @@
 node_modules/
 doc_build/
 doc_build_subpath/
+doc_build_public/
+doc_build_public_subpath/
 docs/v1/api/
 docs/public/demos/
 .kb-trash-*

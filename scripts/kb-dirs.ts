@@ -1,18 +1,30 @@
 import { normalizeKbBase } from './kb-base.ts';
 
+export type KbBuildVariant = 'full' | 'public';
+
 export interface KbBuildTarget {
   base: string;
   outDir: string;
+  variant: KbBuildVariant;
 }
 
 /**
- * 根构建（KB_BASE 为空或 '/'）写 doc_build，子路径构建写 doc_build_subpath。
- * 所有脚本、配置与测试统一从这里取映射，避免各写一份导致检查错目录。
+ * full 变体含市场板块；public 变体从路由、侧边栏、主页卡片、目录 bundle、搜索索引与 llms 中完全剔除市场板块。
+ * public 变体写独立 outDir（doc_build_public[_subpath]），保证两个视图产物互不污染。
  */
-export function resolveKbBuildTarget(rawBase: string | undefined = process.env.KB_BASE): KbBuildTarget {
+export function resolveKbBuildTarget(
+  rawBase: string | undefined = process.env.KB_BASE,
+  rawVariant: string | undefined = process.env.KB_BUILD_VARIANT,
+): KbBuildTarget {
   const base = normalizeKbBase(rawBase || '/');
-  return {
-    base,
-    outDir: base !== '/' ? 'doc_build_subpath' : 'doc_build',
-  };
+  const variant: KbBuildVariant = rawVariant === 'public' ? 'public' : 'full';
+  const outDir =
+    variant === 'public'
+      ? base !== '/'
+        ? 'doc_build_public_subpath'
+        : 'doc_build_public'
+      : base !== '/'
+        ? 'doc_build_subpath'
+        : 'doc_build';
+  return { base, outDir, variant };
 }

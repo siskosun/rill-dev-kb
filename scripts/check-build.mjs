@@ -4,7 +4,7 @@ import { projectRoot } from './proc-utils.mjs';
 import { resolveKbBuildTarget } from './kb-dirs.ts';
 import { listDemoSlugs } from './demo-slugs.mjs';
 
-const { base, outDir } = resolveKbBuildTarget();
+const { base, outDir, variant } = resolveKbBuildTarget();
 const distDir = path.join(projectRoot, outDir);
 const slugs = listDemoSlugs(projectRoot);
 
@@ -147,6 +147,43 @@ if (v2Sitemap.length > 0) {
   throw new Error(`[check-build] sitemap 中仍包含 v2 页面: ${v2Sitemap.join(', ')}`);
 }
 
+if (variant === 'public') {
+  const leakSentinels = [
+    '归因血缘未闭合',
+    '游戏投放效果：归因口径与成熟队列',
+    '世界书（World Book）是供内容创作',
+    '市场数据接口登记表',
+  ];
+  if (fs.existsSync(path.join(distDir, 'market'))) {
+    throw new Error('[check-build] public 变体中仍存在 market 静态目录');
+  }
+  const marketLocs = locs.filter((loc) => {
+    const pathname = new URL(loc, 'https://rill-kb.local').pathname;
+    return pathname === `${base}market` || pathname === `${base}market/` || pathname.startsWith(`${base}market/`);
+  });
+  if (marketLocs.length > 0) {
+    throw new Error(`[check-build] public 变体 sitemap 仍包含市场路由: ${marketLocs.join(', ')}`);
+  }
+  if (indexData.some((p) => typeof p.routePath === 'string' && (p.routePath === '/market' || p.routePath.startsWith('/market/')))) {
+    throw new Error('[check-build] public 变体搜索索引仍包含 /market 页面');
+  }
+  const allFiles = listFilesRecursive(distDir, (f) => /\.(html|md|txt|json|js)$/i.test(f));
+  for (const file of allFiles) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const s of leakSentinels) {
+      if (text.includes(s)) {
+        throw new Error(`[check-build] public 变体产物泄漏了市场内容哨兵「${s}」于 ${path.relative(distDir, file)}`);
+      }
+    }
+  }
+  const homeHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  const basePrefix = base.endsWith('/') ? base.slice(0, -1) : base;
+  const marketGroupHrefTag = `<a href="${basePrefix}/market/market-home" class="rp-sidebar-item rp-sidebar-group`;
+  if (homeHtml.includes(marketGroupHrefTag)) {
+    throw new Error('[check-build] public 变体首页侧边栏仍包含市场分组链接');
+  }
+}
+
 console.log(
-  `[check-build] 全部产物断言通过（outDir=${outDir}，base=${base}，全路由 HTML+.md 共 ${locs.length} 组，demo ${slugs.length} 个，API 类页面 ${checkedApiPages.join('/')}）`,
+  `[check-build] 全部产物断言通过（variant=${variant}，outDir=${outDir}，base=${base}，全路由 HTML+.md 共 ${locs.length} 组，demo ${slugs.length} 个，API 类页面 ${checkedApiPages.join('/')}）`,
 );
