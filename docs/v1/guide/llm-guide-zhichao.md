@@ -42,7 +42,7 @@ description: "与 AI 交流的语气建议，以及 Game Compass、Product Inves
 
 ### 2.1 Game Compass（游戏工作罗盘）
 
-<a href="../skills/game-compass-v1.0.0.zip" download="game-compass-v1.0.0.zip">下载 game-compass-v1.0.0.zip</a>
+[下载 game-compass-v1.0.0.zip](/skills/game-compass-v1.0.0.zip)
 
 工作原理：根据任务的不确定性决定规划深度，根据任务的风险决定验证强度。
 
@@ -54,7 +54,7 @@ description: "与 AI 交流的语气建议，以及 Game Compass、Product Inves
 
 ### 2.2 Product Investment Gate（产品投入决策）
 
-<a href="../skills/product-investment-gate-v1.0.0.zip" download="product-investment-gate-v1.0.0.zip">下载 product-investment-gate-v1.0.0.zip</a>
+[下载 product-investment-gate-v1.0.0.zip](/skills/product-investment-gate-v1.0.0.zip)
 
 工作原理：不一次性决定整个项目是否值得做，而是决定下一阶段是否值得投入。
 

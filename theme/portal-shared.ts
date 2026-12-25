@@ -309,3 +309,12 @@ export function formatRelativeUpdate(iso: string, nowMs = Date.now()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+export function extractFirstHttpUrl(text: string): string | null {
+  if (typeof text !== 'string') return null;
+  const mdMatch = text.match(/\[[^\]]*\]\(\s*(https?:\/\/[^\s)]+)\s*\)/i);
+  if (mdMatch) return mdMatch[1].replace(/[.,;:!?]+$/, '');
+  const m = text.match(/https?:\/\/[^\s<>"'，。；、）)】\]」』]+/i);
+  if (!m) return null;
+  return m[0].replace(/[.,;:!?]+$/, '');
+}

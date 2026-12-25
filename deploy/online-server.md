@@ -17,7 +17,7 @@ Caddy (https://wbgameshelf.dynv6.net)
     │  （站点块内使用单一 route { ... } 固定以下中间件执行顺序）
     ├── 0. request_body / encode @publicText / respond @outside 403（非内网先 403）
     ├── 1. path=/auth/callback 且带一次性 Cookie rill_kb_oauth_cb → 127.0.0.1:18120 (KB)
-    ├── 2. path=/kb 或 /kb/*（body 上限 2MB）                     → 127.0.0.1:18120 (KB)
+    ├── 2. path=/kb 或 /kb/*（普通请求 body 上限 2MB；两个 upload 路径 22MB） → 127.0.0.1:18120 (KB)
     └── 3. 其余全部路径                                          → 127.0.0.1:18000 (试玩台，原样不变)
 
 KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb）
@@ -90,6 +90,17 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 - **只读 token 仍只读**：原有 `KB_AGENT_API_TOKEN` 不能调用任何写接口（在 `/api/agent/save` 上返回 401）。
 - **频率限制与日志**：同一令牌保存频率限制与网页管理员一致（10 分钟最多 20 次）；明文令牌不写入任何日志、不进 Git 提交内容，Git 提交者记录为对应管理员的飞书姓名（便于审计是谁的令牌改的）。
 - 运维升级包含后端代码变更时需 `systemctl restart rill-dev-kb` 加载新后端（会话与令牌均已持久化，用户登录态与已发令牌不丢失），并执行一次 `publish-release.mjs` 使前端按钮上线。
+
+## 2B. 附件上传与保存前秒级预检（消灭链接/附件试错）
+
+- **普通 Markdown 链接直接可用**：在 `rspress.config.ts` 中配置了 `markdown.link.checkDeadLinks.excludes`（只豁免 `docs/public/` 下真实存在的文件路径）和 `attachmentRehypePlugin`（构建 HTML 时把这类 `<a>` 的 `href` 重写为带 `base` 的精确地址并加 `download` 属性）。正文里直接写 `[下载 xx](/attachments/xx.zip)` 即可，根路径与 `/kb/` 子路径都能正确跳转；不要手写 `/kb/` 前缀。
+- **上传接口**（网页管理员走 `/api/admin/upload` + 会话 CSRF；Agent 写令牌走 `/api/agent/upload` + Bearer）：
+  - 请求方式：Body 为文件**原始字节**，`Content-Type: application/octet-stream`，文件名用 `?filename=<encodeURIComponent(name)>` 或 `X-Rill-File-Name` 头传递（后端解码后清洗路径与非法字符）。
+  - 白名单扩展名：`zip / pdf / md / txt / png / jpg / jpeg / webp`；默认单文件 ≤20MB（`KB_MAX_UPLOAD_BYTES` 可调）。
+  - 落盘位置：`docs/public/attachments/<文件名>`（在 `portal.mjs check` 与 `performSave` 白名单内）。同名同 SHA256 自动复用，同名不同内容自动加短哈希后缀防覆盖，原子写盘。
+  - 上传会在现有 `enqueueSave` 串行队列里立即写盘并单独 `git add <该文件>` → commit → push（**不立即构建**），返回 `attachment.markdownSnippet` 和 `publicUrl`。把 `markdownSnippet` 放进正文后再调一次保存接口，即可附件与页面**只花一次构建一起上线**，且仓库工作区不会遗留未提交孤儿文件。
+- **秒级预检接口**（`/api/admin/validate` 或 `/api/agent/validate`，Body 与 save 相同，JSON）：只读校验分组、slug、标题摘要长度、URL 协议、正文非代码区内部链接对应的页面路由或已上传附件是否存在，秒级返回 `{ ok, valid, errors, warnings, suggestedUrl }`（HTTP 200，不用 `buildLogTail` 试错；`url` 混杂文字时 `suggestedUrl` 给出提取出的建议 URL）。不发起外网请求，因此保持秒级。
+- **Caddy 配套要求**：`route` 块内普通 `@kbPath` 的 `request_body` 上限为 `2097152`（2MB），紧接其后有 `@kbUploadPath path /kb/api/admin/upload /kb/api/agent/upload` 的 `request_body` 上限 `23068672`（22MB，略大于 Node 的 20MB 上限以便超限由 Node 返回中文 JSON 413）。
 
 ## 3. 主机目录与文件权限
 

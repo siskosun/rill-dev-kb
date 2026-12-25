@@ -42,6 +42,16 @@ node scripts/portal.mjs edit-link --id link-phaser-io-xxx --group links --title 
 node scripts/portal.mjs sync
 ```
 
+## 线上网页管理员场景（无 GitHub 权限 Agent 的令牌接口）
+
+当用户没有 GitHub 权限、但提供网页管理员在 `/admin` 生成的「Agent 编辑令牌」（`rkb_pat_...`）时，**不要走本地 Git CLI 修改**，直接用 `Authorization: Bearer <令牌>` 调用线上 HTTP 接口（无需 Cookie）：
+
+1. **先预检再保存**：保存前调用 `POST <站点前缀>/api/agent/validate`（Content-Type: application/json，Body 与 save 完全相同），秒级返回 `valid=true` 再执行保存，避免拿线上 20~40 秒构建去试错。
+2. **上传附件**：调用 `POST <站点前缀>/api/agent/upload`（Content-Type: application/octet-stream，Body 为文件原始字节，文件名放 `?filename=<encodeURIComponent(文件名)>`），支持 zip/pdf/md/txt/png/jpg/jpeg/webp、最大 20MB。返回的 `attachment.markdownSnippet` 直接写进页面正文 `content`。
+3. **正文链接写标准 Markdown 即可**：站点已内置附件链接插件，`[下载 xx](/attachments/xx.zip)` 在构建时会自动加 base 前缀与 `download` 属性。不要手写 `/kb/` 前缀，也不要写 `<a href="../...">`。
+4. **读取与保存**：读取源正文用 `GET <站点前缀>/api/agent/page?group=<groupId>&slug=<slug>`；保存用 `POST <站点前缀>/api/agent/save`（`kind: 'page'` 或 `kind: 'link'`）。返回 `ok=true` 且 `published=true` 即已上线。
+5. 这些令牌只能调用 `/api/agent/*` 与静态读取，不能用于管理接口；401 表示令牌过期、吊销或归属管理员已被移出名单。
+
 ## 编辑后必做校验
 
 1. 运行 `node scripts/portal.mjs check`（快检：主页派生文件、`_meta.json`、磁盘文件与 catalog 是否一致，目录内是否有漏登记的孤儿 `.md` 文件）。

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { defineConfig } from '@rspress/core';
 import { pluginTypeDoc } from '@rspress/plugin-typedoc';
 import { normalizeKbBase } from './scripts/kb-base.ts';
+import { attachmentRehypePlugin } from './scripts/attachment-link-plugin.ts';
+import { resolvePublicAssetRel } from './scripts/public-assets.ts';
 import type { PortalCatalog } from './theme/portal-shared.ts';
 
 const base = normalizeKbBase(process.env.KB_BASE || '/');
@@ -76,6 +78,20 @@ export default defineConfig({
     searchHooks: path.resolve(import.meta.dirname, 'theme/search-hooks.ts'),
   },
   llms: true,
+  markdown: {
+    link: {
+      checkDeadLinks: {
+        excludes: (url: string) =>
+          resolvePublicAssetRel(url, path.resolve(import.meta.dirname, 'docs/public'), base) !== null,
+      },
+    },
+    rehypePlugins: [
+      [
+        attachmentRehypePlugin,
+        { publicDir: path.resolve(import.meta.dirname, 'docs/public'), base },
+      ] as any,
+    ],
+  },
   plugins: [
     portalCatalogSidebarPlugin(),
     pluginTypeDoc({

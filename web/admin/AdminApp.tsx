@@ -5,6 +5,7 @@ import catalogJson from '../../portal/catalog.json';
 import {
   derivePortalFiles,
   extractBodyForEditor,
+  extractFirstHttpUrl,
   formatRelativeUpdate,
   renderPageMarkdown,
   upsertLinkInCatalog,
@@ -828,6 +829,8 @@ export default function AdminApp() {
           seed={seed}
           catalog={catalog}
           liveMode={mode === 'live'}
+          basePrefix={basePrefix}
+          csrfToken={liveSession?.csrfToken || ''}
           onCancel={() => setSeed(null)}
           onSave={handleSaveSeed}
         />
@@ -840,6 +843,8 @@ interface EditorModalProps {
   seed: EditorSeed;
   catalog: PortalCatalog;
   liveMode?: boolean;
+  basePrefix?: string;
+  csrfToken?: string;
   onCancel: () => void;
   onSave: (values: {
     kind: 'page' | 'link';
@@ -855,10 +860,13 @@ interface EditorModalProps {
   }) => Promise<void>;
 }
 
-function EditorModal({ seed, catalog, liveMode = false, onCancel, onSave }: EditorModalProps) {
+function EditorModal({ seed, catalog, liveMode = false, basePrefix = '', csrfToken = '', onCancel, onSave }: EditorModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadHint, setUploadHint] = useState<string | null>(null);
 
   const [groupId, setGroupId] = useState(seed.groupId);
   const [title, setTitle] = useState(seed.title);
@@ -905,6 +913,37 @@ function EditorModal({ seed, catalog, liveMode = false, onCancel, onSave }: Edit
       const caret = start + snippet.length;
       el.setSelectionRange(caret, caret);
     });
+  };
+
+  const handleUploadFile = async (file: File) => {
+    if (file.size > 20 * 1024 * 1024) {
+      setErrorMsg(`附件「${file.name}」超过 20MB 上限`);
+      return;
+    }
+    setUploading(true);
+    setErrorMsg(null);
+    setUploadHint(null);
+    try {
+      const res = await fetch(`${basePrefix}/api/admin/upload`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'X-Wanba': 'admin',
+          'X-Wanba-CSRF': csrfToken,
+          'X-Rill-File-Name': encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d?.ok) throw new Error(d?.error || `附件上传失败（HTTP ${res.status}）`);
+      insertMarkdownAtCursor(`\n\n${d.attachment.markdownSnippet}\n\n`);
+      setUploadHint(`附件「${d.attachment.fileName}」已写入仓库；点击「保存修改」后随本页一次构建发布上线。`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -1093,6 +1132,29 @@ function EditorModal({ seed, catalog, liveMode = false, onCancel, onSave }: Edit
                     >
                       + 插入小节
                     </button>
+                    {liveMode ? (
+                      <>
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          style={{ display: 'none' }}
+                          aria-label="选择要上传的附件"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleUploadFile(f);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="rill-btn rill-btn--light rill-btn--xs"
+                          disabled={uploading}
+                          onClick={() => fileInputRef.current?.click()}
+                        >
+                          {uploading ? '附件上传中…' : '+ 上传附件'}
+                        </button>
+                      </>
+                    ) : null}
                   </div>
                 </div>
                 <textarea
@@ -1106,8 +1168,9 @@ function EditorModal({ seed, catalog, liveMode = false, onCancel, onSave }: Edit
                   onChange={(e) => setContent(e.target.value)}
                 />
                 <p id="rill-f-content-hint" className="rill-field__hint">
-                  支持标准 Markdown：## 标题、**加粗**、代码块，以及加入外部链接的写法 [链接文字](https://...)。
+                  支持标准 Markdown：## 标题、**加粗**、代码块，以及加入外部链接的写法 [链接文字](https://...)。点「+ 上传附件」可直接插入附件下载链接。
                 </p>
+                {uploadHint ? <p className="rill-field__hint" role="status">{uploadHint}</p> : null}
               </div>
             </>
           ) : (
@@ -1123,6 +1186,17 @@ function EditorModal({ seed, catalog, liveMode = false, onCancel, onSave }: Edit
                 aria-invalid={urlTouchedInvalid ? 'true' : undefined}
                 placeholder="https://..."
                 value={url}
+                onPaste={(e) => {
+                  const text = e.clipboardData?.getData('text') || '';
+                  if (!text) return;
+                  const found = extractFirstHttpUrl(text);
+                  if (!found) return;
+                  e.preventDefault();
+                  setUrl(found);
+                  setUrlTouchedInvalid(false);
+                  const md = text.trim().match(/\[([^\]]+)\]\(\s*https?:\/\/[^\s)]+\s*\)/);
+                  if (md && !title.trim()) setTitle(md[1].trim());
+                }}
                 onBlur={() => {
                   try {
                     validateHttpUrl(url);
@@ -1146,7 +1220,7 @@ function EditorModal({ seed, catalog, liveMode = false, onCancel, onSave }: Edit
                 autoCapitalize="none"
                 autoComplete="off"
               />
-              <p id="rill-f-url-hint" className="rill-field__hint">安全限制：仅接受 http:// 或 https:// 协议。</p>
+              <p id="rill-f-url-hint" className="rill-field__hint">支持直接粘贴整段文字或 Markdown 链接（会自动提取 URL）；仅接受 http:// 或 https:// 协议。</p>
             </div>
           )}
         </fieldset>

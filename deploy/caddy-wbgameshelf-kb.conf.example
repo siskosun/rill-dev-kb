@@ -24,6 +24,10 @@ https://wbgameshelf.dynv6.net {
 		request_body @kbPath {
 			max_size 2097152
 		}
+		@kbUploadPath path /kb/api/admin/upload /kb/api/agent/upload
+		request_body @kbUploadPath {
+			max_size 23068672
+		}
 
 		reverse_proxy @kbOauthCallback 127.0.0.1:18120 {
 				header_up X-Real-IP {remote_host}

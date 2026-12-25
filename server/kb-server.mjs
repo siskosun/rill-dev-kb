@@ -12,6 +12,8 @@ import {
   safeEqual,
 } from './auth.mjs';
 import { createAgentTokenStore } from './agent-tokens.mjs';
+import { writeUploadedFileToRepo } from './upload-store.mjs';
+import { validateSavePayloadForKb } from './validate-content.ts';
 import { applySavePayload, loadCatalog, readPageForEditor } from '../scripts/portal-store.ts';
 
 const CSP_VALUE = [
@@ -115,6 +117,46 @@ function readJsonBody(req, maxBytes) {
     });
     req.on('error', (err) => reject(err));
   });
+}
+
+function readRawBody(req, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const declared = Number(req.headers['content-length'] || 0);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      reject(Object.assign(new Error(`文件超过大小上限（最大 ${Math.floor(maxBytes / 1024 / 1024)}MB）`), { statusCode: 413 }));
+      req.resume();
+      return;
+    }
+    let size = 0;
+    let tooLarge = false;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        tooLarge = true;
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (tooLarge) {
+        reject(Object.assign(new Error(`文件超过大小上限（最大 ${Math.floor(maxBytes / 1024 / 1024)}MB）`), { statusCode: 413 }));
+        return;
+      }
+      resolve(Buffer.concat(chunks));
+    });
+    req.on('error', (err) => reject(err));
+  });
+}
+
+function decodeUploadFilename(req, url) {
+  const headerVal = req.headers['x-rill-file-name'];
+  let raw = (typeof headerVal === 'string' && headerVal) ? headerVal : String(url.searchParams.get('filename') || '');
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
 }
 
 function runChild(command, args, { cwd, env, timeoutMs, maxBufferBytes = 4 * 1024 * 1024 }) {
@@ -333,6 +375,91 @@ export function createKbServer(options) {
     return res;
   }
 
+  async function commitAndPushUploadedFile(repoRelPath, displayName, actorNameRaw) {
+    const actorName = sanitizeGitIdentityName(actorNameRaw || 'KB Admin');
+    const gitIdentity = {
+      GIT_AUTHOR_NAME: actorName,
+      GIT_COMMITTER_NAME: actorName,
+      GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
+      GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
+    };
+    const warnings = [];
+    const gitInfo = { committed: false, commitSha: '', pushed: false };
+    if (!config.gitAutoCommit || !fs.existsSync(path.join(config.repoDir, '.git'))) {
+      return { ...gitInfo, warnings };
+    }
+    await runGit(['add', '--', repoRelPath], gitIdentity);
+    const staged = (await runGit(['diff', '--cached', '--name-only', '--', repoRelPath], gitIdentity)).stdout
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (staged.length > 0) {
+      const msg = `docs(kb): upload attachment "${displayName.replace(/[\r\n"]/g, ' ').slice(0, 40)}" by ${actorName}`;
+      await runGit(['-c', `user.name=${actorName}`, '-c', 'user.email=kb-editor@rill-dev-kb.local', 'commit', '-m', msg], gitIdentity);
+      gitInfo.committed = true;
+      gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+    } else {
+      gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+    }
+    if (config.gitPush && gitInfo.committed) {
+      const trySyncPush = async () => {
+        await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
+        await runGit(['push', 'origin', config.gitBranch], gitIdentity);
+      };
+      try {
+        await trySyncPush();
+        gitInfo.pushed = true;
+      } catch (err1) {
+        await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
+        try {
+          await trySyncPush();
+          gitInfo.pushed = true;
+        } catch (err2) {
+          warnings.push(`附件已提交本地 Git，推送远端未完成：${err2 instanceof Error ? err2.message : String(err2)}`);
+        }
+      }
+    }
+    return { ...gitInfo, warnings };
+  }
+
+  const handleAttachmentUpload = async (req, res, url, actorName, viaLabel) => {
+    try {
+      const rawName = decodeUploadFilename(req, url);
+      if (!rawName) {
+        sendJson(res, 400, { ok: false, error: '请通过 ?filename= 或 X-Rill-File-Name 请求头提供文件名' });
+        return;
+      }
+      const data = await readRawBody(req, config.maxUploadBytes);
+      const outcome = await enqueueSave(async () => {
+        const uploaded = writeUploadedFileToRepo({
+          repoDir: config.repoDir,
+          rawFileName: rawName,
+          data,
+          maxBytes: config.maxUploadBytes,
+        });
+        const gitRes = await commitAndPushUploadedFile(uploaded.repoRelPath, uploaded.fileName, actorName);
+        return { uploaded, gitRes };
+      });
+      const baseNoSlash = config.basePath || '';
+      const publicUrl = `${config.publicOrigin}${baseNoSlash}${outcome.uploaded.relUrl}`;
+      const { gitRes, uploaded } = outcome;
+      sendJson(res, 200, {
+        ok: true,
+        via: viaLabel,
+        attachment: {
+          ...uploaded,
+          publicUrl,
+        },
+        gitCommitted: gitRes.committed,
+        gitPushed: gitRes.pushed,
+        warnings: gitRes.warnings,
+        message: `附件已写入仓库${gitRes.committed ? '并提交 Git' : ''}${gitRes.pushed ? '并推送远端' : ''}。将 markdownSnippet 加入正文后调用保存接口，会随页面一次构建发布上线。`,
+      });
+    } catch (error) {
+      sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   async function performSave(payload, session) {
     const saved = applySavePayload(payload, config.repoDir);
     const warnings = [];
@@ -359,7 +486,7 @@ export function createKbServer(options) {
             (p.startsWith('docs/') &&
               !p.startsWith('docs/v1/api/') &&
               !p.startsWith('docs/v2/api/') &&
-              !p.startsWith('docs/public/'))
+              (!p.startsWith('docs/public/') || p.startsWith('docs/public/attachments/')))
           ),
       );
       if (disallowed.length) {
@@ -708,6 +835,42 @@ export function createKbServer(options) {
           return;
         }
 
+        if (req.method === 'POST' && rel === '/api/agent/upload') {
+          const ct = String(req.headers['content-type'] || '').toLowerCase();
+          if (!ct.startsWith('application/octet-stream')) {
+            sendJson(res, 415, { ok: false, error: '上传接口 Body 须为文件原始字节，Content-Type: application/octet-stream' });
+            return;
+          }
+          if (!rateAllow(`upload:agent-token:${actor.tokenId}`, 30, 600_000)) {
+            sendJson(res, 429, { ok: false, error: '上传过于频繁，请稍后再试' });
+            return;
+          }
+          await handleAttachmentUpload(req, res, url, actor.name, 'agent-token');
+          return;
+        }
+
+        if (req.method === 'POST' && rel === '/api/agent/validate') {
+          const ct = String(req.headers['content-type'] || '').toLowerCase();
+          if (!ct.startsWith('application/json')) {
+            sendJson(res, 415, { ok: false, error: 'Content-Type 必须为 application/json' });
+            return;
+          }
+          if (!rateAllow(`validate:agent-token:${actor.tokenId}`, 120, 600_000)) {
+            sendJson(res, 429, { ok: false, error: '预检请求过于频繁，请稍后再试' });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          const result = validateSavePayloadForKb({ payload, repoRoot: config.repoDir, basePath: base || '/' });
+          sendJson(res, 200, result);
+          return;
+        }
+
         sendJson(res, 404, { ok: false, error: '接口不存在' });
         return;
       }
@@ -844,6 +1007,38 @@ export function createKbServer(options) {
             return;
           }
           sendJson(res, 200, { ok: true });
+          return;
+        }
+
+        if (req.method === 'POST' && rel === '/api/admin/upload') {
+          const err = auth.checkMutationOrigin(req, config.publicOrigin, 'admin', session, 'application/octet-stream');
+          if (err) {
+            sendJson(res, 403, { ok: false, error: err });
+            return;
+          }
+          if (!rateAllow(`upload:admin:${session?.subjectHash || client.ip}`, 40, 600_000)) {
+            sendJson(res, 429, { ok: false, error: '上传过于频繁，请稍后再试' });
+            return;
+          }
+          await handleAttachmentUpload(req, res, url, session.name, 'web-admin');
+          return;
+        }
+
+        if (req.method === 'POST' && rel === '/api/admin/validate') {
+          const err = auth.checkMutationOrigin(req, config.publicOrigin, 'admin', session);
+          if (err) {
+            sendJson(res, 403, { ok: false, error: err });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          const result = validateSavePayloadForKb({ payload, repoRoot: config.repoDir, basePath: base || '/' });
+          sendJson(res, 200, result);
           return;
         }
 

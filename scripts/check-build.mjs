@@ -85,6 +85,18 @@ if (!objectPoolMd.includes('export class ObjectPool')) {
 }
 const expectedBaseLinkPrefix = base === '/' ? '' : base.replace(/\/+$/, '');
 const expectedDemoMdLink = `](${expectedBaseLinkPrefix}/demos/pool-dodge/index.html)`;
+const llmGuideHtml = fs.readFileSync(mustExist(path.join(distDir, 'guide', 'llm-guide-zhichao.html')), 'utf8');
+const expectedZipHtmlHref = `${expectedBaseLinkPrefix}/skills/game-compass-v1.0.0.zip`;
+if (!llmGuideHtml.includes(`href="${expectedZipHtmlHref}"`)) {
+  throw new Error(`[check-build] 附件插件未把静态 zip 链接重写为带 base 的精确地址（期望 href="${expectedZipHtmlHref}"）`);
+}
+if (!llmGuideHtml.includes('download="game-compass-v1.0.0.zip"') && !llmGuideHtml.includes('download')) {
+  throw new Error('[check-build] 附件链接缺少 download 下载属性');
+}
+for (const zipRel of ['skills/game-compass-v1.0.0.zip', 'skills/product-investment-gate-v1.0.0.zip']) {
+  mustExist(path.join(distDir, zipRel));
+}
+
 if (!objectPoolMd.includes(expectedDemoMdLink)) {
   throw new Error(`[check-build] object-pool.md 缺少精确 demo 链接 ${expectedDemoMdLink}`);
 }

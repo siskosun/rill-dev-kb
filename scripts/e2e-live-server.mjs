@@ -599,6 +599,48 @@ try {
   const afterRevokeMe = await fetch(`${proxyOrigin}/kb/api/agent/me`, { headers: bearerH });
   assert(afterRevokeMe.status === 401, '在网页上吊销令牌后，该令牌立即失效（401）');
 
+  // 附件上传 + 粘贴提取链接端到端（弹窗上传 zip -> 一次保存随页面发布 -> 线上 zip 二进制一致）
+  await adminPage.goto(`${proxyOrigin}/kb/admin`, { waitUntil: 'networkidle' });
+  await adminPage.locator('.rill-admin[data-write-mode="live"]').waitFor({ state: 'visible' });
+
+  // 1. 外链 URL 粘贴提取（不保存，直接取消，不触发构建）
+  await adminPage.getByRole('button', { name: '+ 外部链接' }).click();
+  await adminPage.locator('dialog[open]').waitFor({ state: 'visible' });
+  await adminPage.locator('#rill-f-url').evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.setData('text', '[Phaser Docs](https://example.com/pasted-link-ok) 额外说明文字');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  const pastedUrlVal = await adminPage.locator('#rill-f-url').inputValue();
+  const pastedTitleVal = await adminPage.locator('#rill-f-title').inputValue();
+  assert(pastedUrlVal === 'https://example.com/pasted-link-ok' && pastedTitleVal === 'Phaser Docs', '粘贴混杂 Markdown 文本时自动提取 URL 并回填标题', { pastedUrlVal, pastedTitleVal });
+  await adminPage.getByRole('button', { name: '取消' }).click();
+  await adminPage.locator('dialog').waitFor({ state: 'detached' });
+
+  // 2. 新建页弹窗内上传 zip 附件并随页一次发布
+  const zipUploadSrc = path.join(tmpRoot, 'e2e-agent-pack.zip');
+  fs.copyFileSync(path.join(projectRoot, 'docs', 'public', 'skills', 'game-compass-v1.0.0.zip'), zipUploadSrc);
+  await adminPage.getByRole('button', { name: '+ 新建页面' }).click();
+  await adminPage.locator('dialog[open]').waitFor({ state: 'visible' });
+  await adminPage.locator('#rill-f-title').fill('E2E附件上传页');
+  await adminPage.locator('#rill-f-slug').fill('e2e-upload-attachment');
+  await adminPage.locator('#rill-f-summary').fill('验证网页上传附件并自动插入下载链接');
+  await adminPage.locator('input[aria-label="选择要上传的附件"]').setInputFiles(zipUploadSrc);
+  await adminPage.locator('.rill-field__hint[role="status"]').filter({ hasText: '已写入仓库' }).waitFor({ state: 'visible', timeout: 60_000 });
+  const contentAfterUpload = await adminPage.locator('#rill-f-content').inputValue();
+  assert(contentAfterUpload.includes('](/attachments/e2e-agent-pack.zip)'), '上传附件成功后自动把标准下载链接片段插入正文', { snippetPresent: true });
+
+  console.log('[e2e:live] 提交附件页保存（附件+页面一次构建发布）...');
+  await submitModalAndWaitBuild(adminPage, '保存成功');
+  const expectedZipBytes = fs.readFileSync(zipUploadSrc);
+  const dlResp = await fetch(`${proxyOrigin}/kb/attachments/e2e-agent-pack.zip`, { headers: { Authorization: `Bearer ${AGENT_TOKEN}` } });
+  const dlBuf = Buffer.from(await dlResp.arrayBuffer());
+  assert(dlResp.status === 200 && Buffer.compare(dlBuf, expectedZipBytes) === 0, '线上 zip 下载链接返回 200 且二进制内容与上传源文件逐字节一致', { status: dlResp.status, bytes: dlBuf.length });
+
+  const newPageHtmlResp = await fetch(`${proxyOrigin}/kb/guide/e2e-upload-attachment`, { headers: { Authorization: `Bearer ${AGENT_TOKEN}`, Accept: 'text/html' } });
+  const newPageHtml = await newPageHtmlResp.text();
+  assert(newPageHtmlResp.status === 200 && newPageHtml.includes('href="/kb/attachments/e2e-agent-pack.zip"') && newPageHtml.includes('download="e2e-agent-pack.zip"'), '线上 HTML 页面内附件链接带 /kb 前缀与 download 下载属性且渲染正常');
+
   // 退出登录（同试玩台 CSRF 校验）：调用与前端相同的请求
   await adminPage.goto(`${proxyOrigin}/kb/admin`, { waitUntil: 'networkidle' });
   await adminPage.getByRole('button', { name: '退出飞书登录' }).waitFor({ state: 'visible' });

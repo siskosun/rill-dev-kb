@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 38 个单元测试（组件、门户/站点配置、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
+npm test                 # 40 个单元测试（组件、门户/站点配置、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
 npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 ```
 
@@ -64,8 +64,9 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 | `theme/token-search.ts`、`theme/search-hooks.ts` | 中文搜索分词 AND 补丁与合并去重 | 是 |
 | `scripts/portal.mjs` / `portal-store.ts` | Agent/人共用 CLI 与 Node 源文件读写层 | 是 |
 | `scripts/edit-bridge.mjs` / `dev-with-edit.mjs` | 本地回环写入桥与 `edit:dev` 一键启动器 | 是 |
-| `server/auth.mjs` / `session-store.mjs` / `agent-tokens.mjs` / `kb-server.mjs` | 线上飞书 OAuth、权限判定、CSRF、持久化会话、Agent 编辑令牌（哈希存储）与在线编辑发布服务（纯 JS，无新增运行时依赖） | 是 |
+| `server/auth.mjs` / `session-store.mjs` / `agent-tokens.mjs` / `kb-server.mjs` | 线上飞书 OAuth、权限判定、CSRF、持久化会话、Agent 编辑令牌（哈希存储）与在线编辑发布服务（纯 JS，无新增运行时依赖；含附件上传 `upload-store.mjs`、秒级预检 `validate-content.ts`） | 是 |
 | `scripts/publish-release.mjs` | 运维发布与回滚脚本（`--list` / `--rollback-latest` / `--rollback-to <名称>`） | 是 |
+| `scripts/public-assets.ts` / `attachment-link-plugin.ts` | 附件路径/base 解析与 rehype 插件：正文中指向 `docs/public/` 附件的普通 Markdown 链接自动重写为带 base 的 `<a download>` | 是 |
 | `scripts/`（其余） | 构建流水线、原子清理、全量断言、模板与一致性校验、测试脚本 | 是 |
 | `demos/`、`templates/` | Phaser 可玩示例与游戏模板（自动构建验证） | 是 |
 | `.agents/skills/` | Agent Skills 唯一编辑源（含 `rill-kb-edit` 等 3 个 Skill） | 是 |
@@ -100,6 +101,6 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
 - `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，38 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
-- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，44 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 + 本地 bare Git 远端 + 真实 Chrome 与真实构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、Agent 编辑令牌的生成/独立保存/吊销以及 CSP 零报错）。
+- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，48 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 + 本地 bare Git 远端 + 真实 Chrome 与真实构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、Agent 编辑令牌的生成/独立保存/吊销、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
 
 两套脚本都可用环境变量 `PLAYWRIGHT_CORE_PATH` 或本地临时安装的 `playwright-core` 驱动本机 Chrome/Edge（路径用 `CHROME_PATH` 覆盖）。截图 `*.png` 输出在 `verification/`（gitignore，可随时用脚本重新生成）。

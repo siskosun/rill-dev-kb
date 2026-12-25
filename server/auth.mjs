@@ -254,6 +254,7 @@ export function loadKbConfig(env = process.env) {
     autoBuild: envBool(env, 'KB_AUTO_BUILD', true),
     keepReleases: Number(envStr(env, 'KB_KEEP_RELEASES', '5')),
     maxBodyBytes: Number(envStr(env, 'KB_MAX_BODY_BYTES', String(512 * 1024))),
+    maxUploadBytes: Number(envStr(env, 'KB_MAX_UPLOAD_BYTES', String(20 * 1024 * 1024))),
     buildTimeoutMs: Number(envStr(env, 'KB_BUILD_TIMEOUT_MS', String(10 * 60_000))),
     allowCustomFeishuUrls: envBool(env, 'KB_ALLOW_CUSTOM_FEISHU_URLS', false),
   };
@@ -295,6 +296,9 @@ export function validateKbConfig(cfg) {
   }
   if (!Number.isFinite(cfg.maxBodyBytes) || cfg.maxBodyBytes <= 0 || cfg.maxBodyBytes > 10 * 1024 * 1024) {
     errors.push('KB_MAX_BODY_BYTES 非法');
+  }
+  if (!Number.isFinite(cfg.maxUploadBytes) || cfg.maxUploadBytes <= 0 || cfg.maxUploadBytes > 100 * 1024 * 1024) {
+    errors.push('KB_MAX_UPLOAD_BYTES 非法（应在 1 字节～100MB 之间）');
   }
   if (errors.length) throw new Error('知识库服务配置无效：' + errors.join('；'));
 }
@@ -457,7 +461,7 @@ export function createAuthService(cfg, { fetchImpl = fetch, now = () => Date.now
     };
   }
 
-  function checkMutationOrigin(req, expectedOrigin, requiredHeaderValue, session) {
+  function checkMutationOrigin(req, expectedOrigin, requiredHeaderValue, session, expectedContentType = 'application/json') {
     if (req.headers['sec-fetch-site'] === 'cross-site') return '禁止跨站提交';
     if (req.headers['x-wanba'] !== requiredHeaderValue) return '请在站内界面操作';
     if (cfg.authMode === 'feishu') {
@@ -469,8 +473,8 @@ export function createAuthService(cfg, { fetchImpl = fetch, now = () => Date.now
       }
     }
     const ct = String(req.headers['content-type'] || '');
-    if (req.method !== 'GET' && req.method !== 'HEAD' && !ct.startsWith('application/json')) {
-      return '请求内容类型无效（须为 application/json）';
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !ct.toLowerCase().startsWith(expectedContentType.toLowerCase())) {
+      return `请求内容类型无效（须为 ${expectedContentType}）`;
     }
     return '';
   }

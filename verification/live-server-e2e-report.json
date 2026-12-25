@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 132092,
-        "kbPort": 55529,
-        "proxyPort": 55530
+        "pid": 131092,
+        "kbPort": 53405,
+        "proxyPort": 53406
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:55530/kb/"
+        "finalUrl": "http://127.0.0.1:53406/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:55530/auth/callback"
+        "redirectUri": "http://127.0.0.1:53406/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:55530/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:53406/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:55530/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:53406/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -124,7 +124,7 @@
       "name": "本地提交已 commit 且成功 push 到 origin/main",
       "pass": true,
       "detail": {
-        "headAfter1": "756e74f2"
+        "headAfter1": "1017a791"
       }
     },
     {
@@ -155,8 +155,8 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225013937-7c610e",
-          "20261225013953-4388b3",
+          "20261225023152-f679b0",
+          "20261225023208-64b1a2",
           "initial"
         ]
       }
@@ -210,6 +210,33 @@
     },
     {
       "name": "在网页上吊销令牌后，该令牌立即失效（401）",
+      "pass": true
+    },
+    {
+      "name": "粘贴混杂 Markdown 文本时自动提取 URL 并回填标题",
+      "pass": true,
+      "detail": {
+        "pastedUrlVal": "https://example.com/pasted-link-ok",
+        "pastedTitleVal": "Phaser Docs"
+      }
+    },
+    {
+      "name": "上传附件成功后自动把标准下载链接片段插入正文",
+      "pass": true,
+      "detail": {
+        "snippetPresent": true
+      }
+    },
+    {
+      "name": "线上 zip 下载链接返回 200 且二进制内容与上传源文件逐字节一致",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "bytes": 12329
+      }
+    },
+    {
+      "name": "线上 HTML 页面内附件链接带 /kb 前缀与 download 下载属性且渲染正常",
       "pass": true
     },
     {
