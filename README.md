@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 75 个单元测试（组件、门户/侧边栏树/导入、Venus 子目录治理、市场白名单与仅市场编辑者边界、飞书鉴权/Git 守卫同步）
+npm test                 # 76 个单元测试（组件、门户/置顶提示词、侧边栏树/导入、Venus 子目录治理、市场白名单与仅市场编辑者边界、飞书鉴权/Git 守卫）
 npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含无市场公开变体零泄漏断言与搜索隔离）
 ```
 
@@ -133,7 +133,7 @@ npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含�
 ## 浏览器验证证据与复现
 
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
-- `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，40 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接、市场分析顶层组四子目录嵌套与默认折叠及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
+- `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，43 项断言，覆盖可玩 Phaser demo、中文搜索（条件等待）、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接、置顶文档底部 OneDev 提示词代码块与一键复制按钮真实剪贴板一致性验证、市场分析顶层组四子目录嵌套与默认折叠及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
 - `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，65 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 OAuth + 本地 bare Git 远端 + 真实 Chrome 与真实双视图构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、市场板块白名单隔离（白名单内可见/名单外 403 且 public 视图零市场链接/通用 token 401/仅市场编辑者非全站管理员时 `/admin` 只显市场分组并可开编辑弹窗）、GitHub push 后周期 reconcile 自动拉取构建发布且双视图齐全、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
 

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-25T09:53:55.393Z",
+  "generatedAt": "2026-12-25T14:38:31.696Z",
   "nodeVersion": "v26.10.0",
-  "baseUrl": "http://127.0.0.1:4336",
+  "baseUrl": "http://127.0.0.1:4341",
   "checks": [
     {
       "name": "初始页面无 iframe（零 WebGL 上下文预占）",
@@ -19,29 +19,29 @@
       "name": "无头浏览器中压测运行帧率正常（SwiftShader 软渲染）",
       "pass": true,
       "detail": {
-        "fps": 44
+        "fps": 45
       }
     },
     {
       "name": "左侧无池模式持续大量实例化对象",
       "pass": true,
       "detail": {
-        "delta2s": 2009
+        "delta2s": 2029
       }
     },
     {
       "name": "右侧对象池稳态下大量真复用",
       "pass": true,
       "detail": {
-        "reuseDelta2s": 1996
+        "reuseDelta2s": 2014
       }
     },
     {
       "name": "右侧对象池累计新建进入平台期",
       "pass": true,
       "detail": {
-        "createDelta2s": 13,
-        "rightCreatedTotal": 1473
+        "createDelta2s": 15,
+        "rightCreatedTotal": 1474
       }
     },
     {
@@ -52,8 +52,8 @@
       "name": "压测按 R 重置后左侧累计分配数从数千级清零",
       "pass": true,
       "detail": {
-        "before": 3828,
-        "after": 335
+        "before": 3907,
+        "after": 235
       }
     },
     {
@@ -73,7 +73,7 @@
       "pass": true,
       "detail": {
         "fromX": 480,
-        "toX": 348
+        "toX": 341
       }
     },
     {
@@ -232,6 +232,25 @@
     {
       "name": "置顶文档正文渲染三篇飞书文档链接且地址精确匹配",
       "pass": true
+    },
+    {
+      "name": "置顶文档底部渲染完整 OneDev 提示词原文（含服务器/仓库/文档、5 条要求、5 条验收）",
+      "pass": true
+    },
+    {
+      "name": "提示词代码块提供一键复制按钮（CopyCodeButton）",
+      "pass": true,
+      "detail": {
+        "count": 1
+      }
+    },
+    {
+      "name": "点击复制按钮后系统剪贴板内容与完整提示词原文一致（仅系统换行符归一化差异）",
+      "pass": true,
+      "detail": {
+        "copiedLen": 946,
+        "expectedLen": 946
+      }
     },
     {
       "name": "管理后台面包屑站名已改为巴吉度知识库",
