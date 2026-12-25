@@ -91,7 +91,7 @@ async function startUploadFixture(t, overrides = {}) {
     ...overrides,
   });
   const mock = makeMockFetch();
-  const { server, agentTokens } = createKbServer({ config: cfg, fetchImpl: mock.fetchImpl });
+  const { server, agentTokens, gitSyncState } = createKbServer({ config: cfg, fetchImpl: mock.fetchImpl });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
   cfg.publicOrigin = `http://127.0.0.1:${port}`;
@@ -123,7 +123,7 @@ async function startUploadFixture(t, overrides = {}) {
     return { cookie: sessCookies, csrf: s.csrfToken };
   }
 
-  return { cfg, port, repoDir, tmp, raw, loginCookie, agentTokens };
+  return { cfg, port, repoDir, tmp, raw, loginCookie, agentTokens, gitSyncState };
 }
 
 test('附件上传：权限/类型/大小/二进制完整/中文文件名/去重/目录安全', async (t) => {
@@ -235,4 +235,71 @@ test('秒级预检 validate：死链/伪协议/代码块豁免/附件识别/URL 
   }, JSON.stringify({ kind: 'link', groupId: 'links', title: '正常外链', url: 'https://example.com' }));
   assert.equal(webVal.status, 200);
   assert.equal((await webVal.json()).valid, true);
+});
+
+import { shouldUseContentBuild } from '../../server/kb-server.mjs';
+
+test('shouldUseContentBuild 快路径判定：仅纯 .md 页面或外链且已有 demo/API 产物时走快路径', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rkb-fast-dec-'));
+  t.after(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} });
+  const okMd = { kind: 'page', item: { file: 'guide/new-note.md' } };
+  assert.equal(shouldUseContentBuild(okMd, tmp, true), false, '缺少 demo/API 目录时必须回退完整构建');
+  fs.mkdirSync(path.join(tmp, 'docs', 'public', 'demos', 'pool-dodge'), { recursive: true });
+  fs.mkdirSync(path.join(tmp, 'docs', 'v1', 'api', 'classes'), { recursive: true });
+  assert.equal(shouldUseContentBuild(okMd, tmp, true), true, '纯 .md 页面且产物齐全可走快路径');
+  assert.equal(shouldUseContentBuild({ kind: 'link', item: {} }, tmp, true), true, '外链保存可走快路径');
+  assert.equal(shouldUseContentBuild({ kind: 'page', item: { file: 'guide/custom.mdx' } }, tmp, true), false, 'MDX 交互页保守走完整构建');
+  assert.equal(shouldUseContentBuild(okMd, tmp, false), false, 'KB_FAST_CONTENT_BUILD 关闭时回退完整构建');
+});
+
+test('后台 Git 防抖推送：HTTP 保存立即返回，后台自动合并推送且多次保存都到远端', async (t) => {
+  const fx = await startUploadFixture(t, {
+    KB_GIT_AUTOCOMMIT: '1',
+    KB_GIT_PUSH: '1',
+    KB_GIT_SYNC_DEBOUNCE_MS: '50',
+  });
+  const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git(fx.repoDir, ['init', '-b', 'main']);
+  git(fx.repoDir, ['config', 'user.name', 'Test']);
+  git(fx.repoDir, ['config', 'user.email', 'test@example.com']);
+  git(fx.repoDir, ['add', '-A']);
+  git(fx.repoDir, ['commit', '-m', 'init']);
+  const remoteBare = path.join(fx.tmp, 'remote.git');
+  execFileSync('git', ['init', '--bare', '-b', 'main', remoteBare]);
+  git(fx.repoDir, ['remote', 'add', 'origin', remoteBare.replace(/\\/g, '/')]);
+  git(fx.repoDir, ['push', '-u', 'origin', 'main']);
+
+  const admin = await fx.loginCookie(ADMIN_OPEN_ID);
+  const headers = { Cookie: admin.cookie, Origin: fx.cfg.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': admin.csrf, 'Content-Type': 'application/json' };
+
+  const r1 = await fx.raw('POST', '/kb/api/admin/save', headers, JSON.stringify({
+    kind: 'link', groupId: 'links', title: '后台同步外链一', url: 'https://example.com/async-1',
+  }));
+  assert.equal(r1.status, 200);
+  const b1 = await r1.json();
+  assert.equal(b1.gitCommitted, true);
+  assert.equal(b1.gitPushScheduled, true);
+  assert.equal(b1.gitPushed, false, 'HTTP 返回时不等待后台 Git 网络推送');
+
+  // 紧接着再保存一次，验证后台推送不会与前台 git commit 冲突，且最终两笔提交都到远端
+  const r2 = await fx.raw('POST', '/kb/api/admin/save', headers, JSON.stringify({
+    kind: 'link', groupId: 'links', title: '后台同步外链二', url: 'https://example.com/async-2',
+  }));
+  assert.equal(r2.status, 200);
+
+  const localHead = git(fx.repoDir, ['rev-parse', 'HEAD']);
+  let remoteHead = '';
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    remoteHead = git(remoteBare, ['rev-parse', 'main']);
+    if (remoteHead === localHead) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(remoteHead, localHead, '后台同步后远端 HEAD 追上本地最新 HEAD（两次提交都已推送）');
+  assert.equal(git(remoteBare, ['log', '-2', '--format=%s']).split(String.fromCharCode(10)).length, 2);
+  const sDeadline = Date.now() + 3000;
+  while (Date.now() < sDeadline && fx.gitSyncState.state !== 'ok') {
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(fx.gitSyncState.state, 'ok', '后台 Git 同步最终状态应为 ok: ' + JSON.stringify(fx.gitSyncState));
 });

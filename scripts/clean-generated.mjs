@@ -24,7 +24,8 @@ function retireDirectory(absPath) {
 }
 
 const { outDir } = resolveKbBuildTarget();
-const targets = ['docs/v1/api', 'docs/public/demos', outDir];
+const keepAssets = process.argv.includes('--keep-generated-assets');
+const targets = keepAssets ? [outDir] : ['docs/v1/api', 'docs/public/demos', outDir];
 
 const retired = [];
 for (const rel of targets) {

@@ -24,8 +24,10 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
     ├── 飞书 OAuth + PKCE + 会话校验（server/auth.mjs）
     ├── 读取静态构建产物：/opt/rill-dev-kb/current（symlink，指向 releases/<版本>）
     └── 管理员保存（串行队列）：
-        applySavePayload 写源文件 → git add portal docs + commit → pull --rebase + push origin main
-        → node scripts/run-build.mjs（KB_BASE=/kb）→ 拷贝 releases/<新版本> → 原子替换 current symlink
+        前台串行队列：applySavePayload 写源文件 → 本地 git commit（不碰网络）
+        → 内容快路径 node scripts/run-build.mjs --content-only（跳过 tsc/demo 重打包/TypeDoc，复用已有 demos 与 docs/v1/api）
+          或完整构建 run-build.mjs（.mdx 或缺少已有产物时回退）→ 原子替换 current symlink → 立即返回 HTTP
+        后台：4 秒防抖后在同一个串行队列里执行 git pull --rebase + git push origin main（批量合并连续保存，失败指数退避自动重试 3 次）
 ```
 
 - 网页（HTML）、每页 `.md`、`llms.txt`、`demos/` 全部来自 `current` 指向的已验证 release 目录，请求只读 release，不直接读构建中的工作目录。
@@ -78,9 +80,9 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 | --- | --- | --- |
 | GET | `/kb/api/agent/me` | 校验令牌并返回归属管理员姓名与过期时间（不返回 open_id） |
 | GET | `/kb/api/agent/page?group=<groupId>&slug=<slug>` | 从服务器仓库源文件读取该页 Markdown 正文供编辑器回填 |
-| POST | `/kb/api/agent/save` | Body 与 `/kb/api/admin/save` 完全相同（`kind: 'page'/'link'` 等），复用同一个串行队列执行 `applySavePayload` → `git add portal docs` + commit（作者名为令牌归属管理员姓名）→ `pull --rebase` + push 到 GitHub → 构建并原子切换 `current` |
+| POST | `/kb/api/agent/save` | Body 与 `/kb/api/admin/save` 完全相同（`kind: 'page'/'link'` 等）。前台串行写源文件 + 本地 commit（作者名为令牌归属管理员姓名）+ 构建并原子切换 `current` 后立即返回；`git pull --rebase` + `push` 由后台防抖任务在同一串行队列中自动完成。返回 `published: true, gitPushScheduled: true, gitPushed: false` 属正常异步状态，切勿重复保存 |
 
-另外：持有效编辑令牌也可像只读 token 一样通过 `Authorization: Bearer <令牌>` 读取线上 `.md` / `llms.txt` 等静态 GET 文件。
+另外：持有效编辑令牌也可像只读 token 一样通过 `Authorization: Bearer <令牌>` 读取线上 `.md` / `llms.txt` 等静态 GET 文件。管理员还可用 `GET /kb/api/admin/status` 查看最近一次发布模式（`lastPublish.buildMode` 为 `content-only` 或 `full`）、构建耗时和后台 Git 同步状态（`gitSync.state`：`idle/scheduled/running/ok/error`）。
 
 ### 安全约束
 
@@ -174,7 +176,7 @@ sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
   /opt/rill-dev-kb/runtime/bin/node scripts/publish-release.mjs
 ```
 
-> 如果线上仓库有管理员刚通过网页保存并提交、但 push 尚未完成的本地 commit，`git pull --rebase origin main` 会先把它们变基到最新远端之上；若发生冲突，先 `git rebase --abort` 再联系维护者处理，不要 `git reset --hard` 丢弃管理员的网页修改。
+> 服务内置后台 Git 防抖推送（默认 4 秒防抖），通常无需手工 push。若需**运维手工**在服务器上执行 git 变更命令，请先确认管理接口 `/api/admin/status` 的 `gitSync.running === false` 且无保存进行中（必要时临时 `systemctl stop rill-dev-kb` 操作完再启动），避免手工 git 与后台推送同时操作 `.git` 索引锁。若后台同步因冲突失败，会在 `/api/admin/status` 的 `gitSync.state` 显示 `error` 并自动退避重试（最多 3 次）；冲突时服务内部已执行 `git rebase --abort` 保持工作区可继续提交，不要 `git reset --hard` 丢弃管理员的网页修改。
 
 代码版本升级（仓库代码变更，非内容修改）：
 

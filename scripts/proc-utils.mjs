@@ -47,9 +47,9 @@ export function runTypecheck(extraArgs = []) {
  * 构建 Rspress 时强制关闭持久构建缓存：
  * Rspress 2.2 的 cacheDigest 不含 base，跨根/子路径复用缓存会把 /kb/ 链接写进根产物。
  */
-export function runRspressBuild() {
+export function runRspressBuild({ skipTypeDoc = false } = {}) {
   runProcess(process.execPath, [rspressBin, 'build'], {
-    env: { RSPRESS_PERSISTENT_CACHE: 'false' },
-    label: 'rspress build (RSPRESS_PERSISTENT_CACHE=false)',
+    env: { RSPRESS_PERSISTENT_CACHE: 'false', KB_SKIP_TYPEDOC: skipTypeDoc ? '1' : '0' },
+    label: skipTypeDoc ? 'rspress build (skip TypeDoc, reuse existing API docs)' : 'rspress build (RSPRESS_PERSISTENT_CACHE=false)',
   });
 }

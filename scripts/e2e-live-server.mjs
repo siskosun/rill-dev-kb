@@ -372,6 +372,7 @@ try {
     KB_GIT_BRANCH: 'main',
     KB_AUTO_BUILD: '1',
     KB_KEEP_RELEASES: '4',
+    KB_GIT_SYNC_DEBOUNCE_MS: '800',
   });
 
   kbChild = spawn(process.execPath, [path.join(repoDir, 'server', 'kb-server.mjs')], {
@@ -500,11 +501,30 @@ try {
 
   console.log('[e2e:live] 提交第 1 次网页保存（触发真实构建发布）...');
   await submitModalAndWaitBuild(adminPage, '保存成功');
-  assert(await adminPage.locator('.rill-admin__notice', { hasText: '已提交并推送到远端 Git 仓库' }).count() === 1, '网页提示源文件已提交并推送到远端 Git 且已自动发布');
+  assert(await adminPage.locator('.rill-admin__notice', { hasText: '后台自动同步中' }).count() === 1, '网页提示已发布上线且 GitHub 在后台自动同步（无需等待）');
+
+  const statusAfter1 = await adminPage.evaluate(async (origin) => {
+    const r = await fetch(`${origin}/kb/api/admin/status`, { credentials: 'same-origin' });
+    return r.json();
+  }, proxyOrigin);
+  assert(statusAfter1.ok && statusAfter1.lastPublish?.buildMode === 'content-only', '正文页保存走 content-only 快路径构建（跳过 tsc / demo 重打包 / TypeDoc）', { buildMode: statusAfter1.lastPublish?.buildMode, buildDurationMs: statusAfter1.lastPublish?.buildDurationMs });
+
+  const curRelDir = fs.realpathSync(currentLink);
+  assert(
+    fs.existsSync(path.join(curRelDir, 'api', 'classes', 'object-pool.ObjectPool.html')) && fs.existsSync(path.join(curRelDir, 'demos', 'pool-dodge', 'index.html')),
+    '快路径构建的新 release 完整复用了 API 文档与 demo 静态产物',
+  );
 
   const headAfter1 = runGit(repoDir, ['rev-parse', 'HEAD']);
-  const remoteHeadAfter1 = runGit(remoteDir, ['rev-parse', 'main']);
-  assert(headAfter1 !== initialHead && headAfter1 === remoteHeadAfter1, '本地提交已 commit 且成功 push 到 origin/main', { headAfter1: headAfter1.slice(0, 8) });
+  assert(headAfter1 !== initialHead, '本地提交已立即 commit 且无需等待远端 push 即可返回', { headAfter1: headAfter1.slice(0, 8) });
+  let remoteHeadAfter1 = '';
+  const syncDeadline1 = Date.now() + 20_000;
+  while (Date.now() < syncDeadline1) {
+    remoteHeadAfter1 = runGit(remoteDir, ['rev-parse', 'main']);
+    if (remoteHeadAfter1 === headAfter1) break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  assert(remoteHeadAfter1 === headAfter1, '后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐', { remoteHeadAfter1: remoteHeadAfter1.slice(0, 8) });
   const filesInCommit1 = runGit(repoDir, ['show', '--name-only', '--format=', 'HEAD']).split('\n').filter(Boolean);
   assert(filesInCommit1.every((f) => f.startsWith('portal/') || f.startsWith('docs/')), '线上网页保存的 commit 只包含 portal/ 与 docs/ 源文件', { filesInCommit1 });
 
@@ -585,14 +605,24 @@ try {
   const tokenSaveJ = await tokenSaveR.json();
   const authorOfTokenCommit = runGit(repoDir, ['log', '-1', '--format=%an']);
   assert(
-    tokenSaveR.status === 200 && tokenSaveJ.ok && tokenSaveJ.via === 'agent-token' && tokenSaveJ.published && tokenSaveJ.gitPushed && authorOfTokenCommit === '管理员张三',
-    'Agent 令牌独立保存成功：自动提交（作者为该管理员）、推送并构建发布',
-    { status: tokenSaveR.status, via: tokenSaveJ.via, published: tokenSaveJ.published, authorOfTokenCommit },
+    tokenSaveR.status === 200 && tokenSaveJ.ok && tokenSaveJ.via === 'agent-token' && tokenSaveJ.published && tokenSaveJ.gitPushScheduled && authorOfTokenCommit === '管理员张三',
+    'Agent 令牌独立保存成功：作者为该管理员、立即构建发布上线并触发后台 Git 同步',
+    { status: tokenSaveR.status, via: tokenSaveJ.via, buildMode: tokenSaveJ.buildMode, buildDurationMs: tokenSaveJ.buildDurationMs },
   );
 
   const homeWithAgentLink = await fetch(`${proxyOrigin}/kb/`, { headers: bearerH });
   const homeHtmlText = await homeWithAgentLink.text();
   assert(homeWithAgentLink.status === 200 && homeHtmlText.includes('Agent令牌独立发布外链'), '令牌保存后线上页面无需重启即包含新内容（连页面 .md 也能用同一令牌读取）');
+
+  const expectedAfterTokenHead = runGit(repoDir, ['rev-parse', 'HEAD']);
+  let remoteAfterToken = '';
+  const syncDeadlineTok = Date.now() + 20_000;
+  while (Date.now() < syncDeadlineTok) {
+    remoteAfterToken = runGit(remoteDir, ['rev-parse', 'main']);
+    if (remoteAfterToken === expectedAfterTokenHead) break;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  assert(remoteAfterToken === expectedAfterTokenHead, '令牌保存的提交也在后台自动推送到远端 Git');
 
   await adminPage.locator('.rill-token-list__item').first().getByRole('button', { name: '吊销' }).click();
   await adminPage.getByText('当前没有有效的 Agent 令牌。').waitFor({ state: 'visible', timeout: 10_000 });

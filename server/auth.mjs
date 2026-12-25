@@ -251,6 +251,8 @@ export function loadKbConfig(env = process.env) {
     gitAutoCommit: envBool(env, 'KB_GIT_AUTOCOMMIT', true),
     gitPush: envBool(env, 'KB_GIT_PUSH', true),
     gitBranch: envStr(env, 'KB_GIT_BRANCH', 'main'),
+    fastContentBuild: envBool(env, 'KB_FAST_CONTENT_BUILD', true),
+    gitSyncDebounceMs: Number(envStr(env, 'KB_GIT_SYNC_DEBOUNCE_MS', '4000')),
     autoBuild: envBool(env, 'KB_AUTO_BUILD', true),
     keepReleases: Number(envStr(env, 'KB_KEEP_RELEASES', '5')),
     maxBodyBytes: Number(envStr(env, 'KB_MAX_BODY_BYTES', String(512 * 1024))),
@@ -299,6 +301,9 @@ export function validateKbConfig(cfg) {
   }
   if (!Number.isFinite(cfg.maxUploadBytes) || cfg.maxUploadBytes <= 0 || cfg.maxUploadBytes > 100 * 1024 * 1024) {
     errors.push('KB_MAX_UPLOAD_BYTES 非法（应在 1 字节～100MB 之间）');
+  }
+  if (!Number.isFinite(cfg.gitSyncDebounceMs) || cfg.gitSyncDebounceMs < 0 || cfg.gitSyncDebounceMs > 120000) {
+    errors.push('KB_GIT_SYNC_DEBOUNCE_MS 非法（0～120000 毫秒）');
   }
   if (errors.length) throw new Error('知识库服务配置无效：' + errors.join('；'));
 }

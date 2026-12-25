@@ -94,16 +94,20 @@ export default defineConfig({
   },
   plugins: [
     portalCatalogSidebarPlugin(),
-    pluginTypeDoc({
-      entryPoints: [
-        path.resolve(import.meta.dirname, 'components/object-pool.ts'),
-        path.resolve(import.meta.dirname, 'components/cooldown-gate.ts'),
-      ],
-      outDir: 'v1/api',
-      setup(app) {
-        app.options.setValue('tsconfig', path.resolve(import.meta.dirname, 'tsconfig.typedoc.json'));
-      },
-    }),
+    ...(process.env.KB_SKIP_TYPEDOC === '1'
+      ? []
+      : [
+          pluginTypeDoc({
+            entryPoints: [
+              path.resolve(import.meta.dirname, 'components/object-pool.ts'),
+              path.resolve(import.meta.dirname, 'components/cooldown-gate.ts'),
+            ],
+            outDir: 'v1/api',
+            setup(app) {
+              app.options.setValue('tsconfig', path.resolve(import.meta.dirname, 'tsconfig.typedoc.json'));
+            },
+          }),
+        ]),
   ],
   themeConfig: {
     nav: [

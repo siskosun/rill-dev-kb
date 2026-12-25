@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-25T02:33:07.262Z",
+  "generatedAt": "2026-12-25T03:35:02.223Z",
   "nodeVersion": "v26.10.0",
-  "baseUrl": "http://127.0.0.1:4199",
+  "baseUrl": "http://127.0.0.1:4200",
   "checks": [
     {
       "name": "初始页面无 iframe（零 WebGL 上下文预占）",
@@ -19,29 +19,29 @@
       "name": "无头浏览器中压测运行帧率正常（SwiftShader 软渲染）",
       "pass": true,
       "detail": {
-        "fps": 46
+        "fps": 44
       }
     },
     {
       "name": "左侧无池模式持续大量实例化对象",
       "pass": true,
       "detail": {
-        "delta2s": 2103
+        "delta2s": 1920
       }
     },
     {
       "name": "右侧对象池稳态下大量真复用",
       "pass": true,
       "detail": {
-        "reuseDelta2s": 2090
+        "reuseDelta2s": 1905
       }
     },
     {
       "name": "右侧对象池累计新建进入平台期",
       "pass": true,
       "detail": {
-        "createDelta2s": 13,
-        "rightCreatedTotal": 1472
+        "createDelta2s": 15,
+        "rightCreatedTotal": 1474
       }
     },
     {
@@ -52,8 +52,8 @@
       "name": "压测按 R 重置后左侧累计分配数从数千级清零",
       "pass": true,
       "detail": {
-        "before": 4041,
-        "after": 283
+        "before": 3698,
+        "after": 239
       }
     },
     {
@@ -73,7 +73,7 @@
       "pass": true,
       "detail": {
         "fromX": 480,
-        "toX": 341
+        "toX": 348
       }
     },
     {
@@ -82,7 +82,7 @@
       "detail": {
         "createdTotal": 12,
         "reusedTotal": 2,
-        "activeCount": 8
+        "activeCount": 9
       }
     },
     {
