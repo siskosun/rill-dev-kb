@@ -10,7 +10,7 @@ verification/*.png
 .env
 .env.*
 !.env.example
-data/
+/data/
 releases/
 current
 *.pem
