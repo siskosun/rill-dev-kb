@@ -1,6 +1,7 @@
 import type { PortalCatalog, PortalPageItem } from '../theme/portal-shared.ts';
 import { extractBodyForEditor } from '../theme/portal-shared.ts';
 
+const mergedSummary = '已合并，请查看保留页。';
 const guides = new Set(['venus-home', 'venus-maintenance']);
 const states: Record<string, Set<string>> = {
   经验: new Set(['现行', '待确认', '历史', '已合并']),
@@ -36,6 +37,16 @@ function fields(raw: string, item: PortalPageItem, problems: string[]): Entry | 
     const m = /^- 转至[:：]\s*\[[^\]]+\]\((\/venus\/[a-z0-9-]+)\)\s*$/.exec(lines[4] || '');
     if (!m) problems.push(item.slug + ' 已合并记录须有直达目标链接「转至」');
     else target = m[1];
+    // 合并页只是旧地址/旧术语的短入口，不能在检索结果再次传播旧做法。
+    const frontmatter = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    const rawLines = (frontmatter ? raw.slice(frontmatter[0].length) : raw).trim().split(/\r?\n/).filter((l) => l.trim());
+    const reason = /^合并日期：\d{4}-\d{2}-\d{2}。原因：[^<>\r\n]{1,120}$/.test(rawLines[5] || '');
+    if (rawLines.length !== 6 || !reason) {
+      problems.push(item.slug + ' 合并页只保留四行元信息、转至链接与一行合并日期/原因，不保留旧正文');
+    }
+    if (item.summary !== mergedSummary || !frontmatter?.[1].split(/\r?\n/).includes('description: ' + JSON.stringify(mergedSummary))) {
+      problems.push(item.slug + ' 合并页摘要必须更新为「' + mergedSummary + '」，避免首页继续显示旧做法');
+    }
   }
   return { item, kind, topic, state, target };
 }
