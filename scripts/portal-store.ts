@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url';
 import {
   extractBodyForEditor,
   derivePortalFiles,
+  findGroup,
   renderPageMarkdown,
   upsertLinkInCatalog,
   upsertPageInCatalog,
   type PortalCatalog,
+  type PortalItem,
 } from '../theme/portal-shared.ts';
 
 import { checkVenusRecords } from './venus-records.ts';
@@ -34,15 +36,36 @@ function serializeCatalog(catalog: PortalCatalog): string {
   return `${JSON.stringify(catalog, null, 2)}\n`;
 }
 
+export interface PlannedSaveFile {
+  path: string;
+  content: string;
+}
+
+export interface SavePlan {
+  noop: boolean;
+  kind: 'page' | 'link';
+  item: PortalItem;
+  route: string;
+  fileStructureChanged: boolean;
+  writtenFiles: string[];
+  removedFiles: string[];
+  files: PlannedSaveFile[];
+  catalog: PortalCatalog;
+}
+
+export function computeCatalogAndDerived(nextCatalog: PortalCatalog): PlannedSaveFile[] {
+  return [
+    { path: 'portal/catalog.json', content: serializeCatalog(nextCatalog) },
+    ...derivePortalFiles(nextCatalog),
+  ];
+}
+
 /**
  * 写 catalog 及其派生文件（主页 index.mdx、各分组 _meta.json）。
  * 返回所有被写入的相对路径列表。
  */
 export function writeCatalogAndDerived(nextCatalog: PortalCatalog, root = projectRoot): string[] {
-  const files = [
-    { path: 'portal/catalog.json', content: serializeCatalog(nextCatalog) },
-    ...derivePortalFiles(nextCatalog),
-  ];
+  const files = computeCatalogAndDerived(nextCatalog);
   for (const entry of files) {
     writeFileAtomic(path.join(root, entry.path), entry.content);
   }
@@ -145,6 +168,191 @@ export function applySavePayload(payload: Record<string, unknown>, root = projec
     });
     const derived = writeCatalogAndDerived(next, root);
     return { ok: true, kind: 'link', item, route: item.url, fileStructureChanged: false, writtenFiles: derived, catalog: next };
+  }
+
+  throw new Error(`未知的保存类型 kind: ${String(payload.kind)}`);
+}
+
+function toRepoDocPath(relFile: string): string {
+  return relFile.startsWith('docs/') ? relFile : `docs/v1/${relFile}`;
+}
+
+function filesMatchDisk(files: PlannedSaveFile[], removedFiles: string[], root: string): boolean {
+  for (const f of files) {
+    const abs = path.join(root, f.path);
+    try {
+      if (!fs.readFileSync(abs).equals(Buffer.from(f.content, 'utf8'))) return false;
+    } catch {
+      return false;
+    }
+  }
+  for (const rel of removedFiles) {
+    if (fs.existsSync(path.join(root, rel))) return false;
+  }
+  return true;
+}
+
+/**
+ * 纯计算保存将落盘的全部文件字节（不写盘），并按最终文件集合比对判断 noop。
+ * 内容未变时保留旧 updatedAt，避免仅时间戳漂移造成假变更。
+ */
+export function planSavePayload(
+  payload: Record<string, unknown>,
+  root = projectRoot,
+  nowIso = new Date().toISOString(),
+): SavePlan {
+  const current = loadCatalog(root);
+
+  if (payload.kind === 'page') {
+    const content = typeof payload.content === 'string' ? payload.content : '';
+    if (!content.trim()) throw new Error('页面正文内容不能为空');
+    const slug = String(payload.slug || '');
+    const previousPage = current.groups
+      .flatMap((g) => g.items)
+      .find((i) => i.type === 'page' && i.slug === slug);
+    const prevFile = previousPage && previousPage.type === 'page' ? previousPage.file : null;
+
+    const build = (ts: string) => {
+      const { catalog: next, item } = upsertPageInCatalog(current, {
+        groupId: String(payload.groupId || ''),
+        slug,
+        title: String(payload.title || ''),
+        emoji: payload.emoji ? String(payload.emoji) : undefined,
+        summary: payload.summary ? String(payload.summary) : undefined,
+        newGroup: payload.newGroup as never,
+        nowIso: ts,
+      });
+      const origAbs = resolvePageSourceAbsPath(root, item.file);
+      const isNewFile = !fs.existsSync(origAbs);
+      if (isNewFile && payload.overwriteExisting !== true) {
+        const mdxAlt = origAbs.replace(/\.md$/, '.mdx');
+        if (item.file.endsWith('.md') && fs.existsSync(mdxAlt)) {
+          throw new Error(`已存在同名源文件 ${path.relative(root, mdxAlt)}，不允许同时存在 .md 与 .mdx 两份`);
+        }
+      }
+      let finalCatalog = next;
+      let finalItem = item;
+      if (!fs.existsSync(origAbs)) {
+        const altExt = item.file.endsWith('.md') ? item.file.replace(/\.md$/, '.mdx') : item.file.replace(/\.mdx$/, '.md');
+        if (fs.existsSync(resolvePageSourceAbsPath(root, altExt))) {
+          finalCatalog = {
+            ...next,
+            groups: next.groups.map((g) => ({
+              ...g,
+              items: g.items.map((i) => (i.type === 'page' && i.slug === item.slug ? { ...i, file: altExt } : i)),
+            })),
+          };
+          finalItem = { ...item, file: altExt };
+        }
+      }
+      const md = renderPageMarkdown(finalItem, content);
+      if (finalItem.slug.startsWith('venus-') || prevFile?.startsWith('venus/') || finalItem.file.startsWith('venus/')) {
+        const problems = checkVenusRecords(finalCatalog, (entry) =>
+          entry.slug === finalItem.slug ? md : fs.readFileSync(resolvePageSourceAbsPath(root, entry.file), 'utf8'),
+        );
+        if (problems.length) throw new Error(problems.join('；'));
+      }
+      const mdRepoPath = toRepoDocPath(finalItem.file);
+      const removedFiles = prevFile && prevFile !== finalItem.file ? [toRepoDocPath(prevFile)] : [];
+      const files: PlannedSaveFile[] = [...computeCatalogAndDerived(finalCatalog), { path: mdRepoPath, content: md }];
+      return {
+        finalCatalog,
+        finalItem,
+        files,
+        removedFiles,
+        writtenFiles: files.map((f) => f.path),
+        fileStructureChanged: isNewFile || (prevFile !== null && prevFile !== finalItem.file),
+      };
+    };
+
+    if (previousPage && previousPage.type === 'page') {
+      const preserved = build(previousPage.updatedAt || nowIso);
+      if (filesMatchDisk(preserved.files, preserved.removedFiles, root)) {
+        return {
+          noop: true,
+          kind: 'page',
+          item: previousPage,
+          route: preserved.finalItem.route,
+          fileStructureChanged: false,
+          writtenFiles: preserved.writtenFiles,
+          removedFiles: [],
+          files: [],
+          catalog: current,
+        };
+      }
+    }
+
+    const fresh = build(nowIso);
+    return {
+      noop: false,
+      kind: 'page',
+      item: fresh.finalItem,
+      route: fresh.finalItem.route,
+      fileStructureChanged: fresh.fileStructureChanged,
+      writtenFiles: fresh.writtenFiles,
+      removedFiles: fresh.removedFiles,
+      files: fresh.files,
+      catalog: fresh.finalCatalog,
+    };
+  }
+
+  if (payload.kind === 'link') {
+    const url = String(payload.url || '');
+    const groupId = String(payload.groupId || '');
+    let oldLink: Extract<PortalItem, { type: 'link' }> | null = null;
+    try {
+      const g = findGroup(current, groupId);
+      const found = g.items.find((i) => i.type === 'link' && (i.id === (payload.id ? String(payload.id) : '__none__') || i.url === url));
+      if (found && found.type === 'link') oldLink = found;
+    } catch {
+      oldLink = null;
+    }
+
+    const build = (ts: string) => {
+      const { catalog: next, item } = upsertLinkInCatalog(current, {
+        groupId,
+        id: payload.id ? String(payload.id) : undefined,
+        title: String(payload.title || ''),
+        url,
+        emoji: payload.emoji ? String(payload.emoji) : undefined,
+        summary: payload.summary ? String(payload.summary) : undefined,
+        nowIso: ts,
+      });
+      const files = computeCatalogAndDerived(next);
+      return { next, item, files };
+    };
+
+    if (oldLink) {
+      const preserved = build(oldLink.updatedAt || nowIso);
+      if (filesMatchDisk(preserved.files, [], root)) {
+        const linkId = oldLink.id;
+        const existingItem = findGroup(current, groupId).items.find((i) => i.type === 'link' && i.id === linkId) || oldLink;
+        return {
+          noop: true,
+          kind: 'link',
+          item: existingItem,
+          route: existingItem.type === 'link' ? existingItem.url : url,
+          fileStructureChanged: false,
+          writtenFiles: preserved.files.map((f) => f.path),
+          removedFiles: [],
+          files: [],
+          catalog: current,
+        };
+      }
+    }
+
+    const fresh = build(nowIso);
+    return {
+      noop: false,
+      kind: 'link',
+      item: fresh.item,
+      route: fresh.item.url,
+      fileStructureChanged: false,
+      writtenFiles: fresh.files.map((f) => f.path),
+      removedFiles: [],
+      files: fresh.files,
+      catalog: fresh.next,
+    };
   }
 
   throw new Error(`未知的保存类型 kind: ${String(payload.kind)}`);

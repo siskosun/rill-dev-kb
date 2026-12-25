@@ -46,6 +46,23 @@ interface LiveSessionState {
   writeBlockedReason: string;
 }
 
+interface GitHealthSnapshot {
+  gitSync?: {
+    state?: string;
+    running?: boolean;
+    pending?: boolean;
+    lastError?: string;
+  };
+  gitRepo?: {
+    ahead: number;
+    behind: number;
+    clean: boolean;
+    dirtyTracked?: string[];
+    reconcileError?: string;
+    backendRestartRecommended?: boolean;
+  };
+}
+
 interface EditorSeed {
   kind: 'page' | 'link';
   isEdit: boolean;
@@ -128,6 +145,7 @@ export default function AdminApp() {
       : '静态只读模式：可编辑并导出文件放入仓库；也可点上方「连接本地桥」（需本机已运行 npm run edit:bridge）或选择本地仓库文件夹直接写入。',
   );
   const [statusTone, setStatusTone] = useState<'info' | 'ok' | 'warn' | 'error'>('info');
+  const [gitHealth, setGitHealth] = useState<GitHealthSnapshot | null>(null);
   const [viewRoute, setViewRoute] = useState<string | null>(null);
   const [exportFiles, setExportFiles] = useState<Array<{ path: string; content: string }>>([]);
   const [seed, setSeed] = useState<EditorSeed | null>(null);
@@ -186,6 +204,39 @@ export default function AdminApp() {
       return false;
     }
   }, [basePrefix, applyLiveSessionData]);
+
+  useEffect(() => {
+    if (mode !== 'live' || !liveSession?.isAdmin) {
+      setGitHealth(null);
+      return;
+    }
+    let cancelled = false;
+    const load = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      try {
+        const res = await fetch(`${basePrefix}/api/admin/status`, {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.ok) setGitHealth(data as GitHealthSnapshot);
+      } catch {
+        // 状态轮询失败保持上一次结果，不影响正常编辑
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 20_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void load();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [mode, liveSession?.isAdmin, basePrefix]);
 
   const probeBridge = useCallback(
     async (showMessage = false) => {
@@ -691,6 +742,42 @@ export default function AdminApp() {
               </div>
             )}
           </div>
+
+          {mode === 'live' && liveSession?.isAdmin && gitHealth?.gitRepo ? (
+            (() => {
+              const gr = gitHealth.gitRepo;
+              const gs = gitHealth.gitSync || {};
+              const ahead = gr.ahead || 0;
+              const behind = gr.behind || 0;
+              const isSyncing = gs.state === 'scheduled' || gs.state === 'running';
+              const syncErr = gs.state === 'error' ? gs.lastError || '' : '';
+              const repoErr = gr.reconcileError || '';
+              let tone = '';
+              let text = '';
+              if (gr.dirtyTracked && gr.dirtyTracked.length > 0) {
+                tone = 'warn';
+                text = `Git 工作区有 ${gr.dirtyTracked.length} 个未提交改动（${gr.dirtyTracked.slice(0, 3).join('、')}），自动拉取已暂停以免覆盖。请联系运维处理后再继续编辑，切勿执行 git reset --hard。`;
+              } else if (syncErr || repoErr || (ahead > 0 && !isSyncing)) {
+                const detail = syncErr || repoErr || '本地存在暂未推送到 GitHub 的提交';
+                tone = 'error';
+                text = `Git 同步异常（本地领先 ${ahead}、落后 GitHub ${behind}）：${detail}。后台会继续周期重试收敛；若持续存在请联系运维按手册同步，切勿执行 git reset --hard。`;
+              } else if (behind > 0) {
+                tone = 'info';
+                text = `GitHub 有 ${behind} 个新提交待同步到知识库，后台会自动拉取并发布（约 1 分钟内），无需重复保存。`;
+              } else if (ahead > 0) {
+                tone = 'info';
+                text = `本地有 ${ahead} 个网页提交正在同步到 GitHub，网页内容已是最新，无需重复保存。`;
+              } else if (gr.backendRestartRecommended) {
+                tone = 'warn';
+                text = 'GitHub 更新包含后端服务代码变更，静态页面已自动发布；请运维择时执行 systemctl restart rill-dev-kb 加载新后端。';
+              }
+              return tone ? (
+                <div className={`rill-admin__git-alert rill-admin__git-alert--${tone}`} role={tone === 'error' ? 'alert' : 'status'}>
+                  {text}
+                </div>
+              ) : null;
+            })()
+          ) : null}
 
           {mode === 'live' && liveSession?.isAdmin ? (
             <AgentTokenPanel basePrefix={basePrefix} csrfToken={liveSession.csrfToken} />

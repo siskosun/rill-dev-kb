@@ -52,10 +52,14 @@ node scripts/portal.mjs sync
 
 当用户没有 GitHub 权限、但提供网页管理员在 `/admin` 生成的「Agent 编辑令牌」（`rkb_pat_...`）时，**不要走本地 Git CLI 修改**，直接用 `Authorization: Bearer <令牌>` 调用线上 HTTP 接口（无需 Cookie）：
 
+**通道收敛与防重复铁律（有 GitHub 权限也适用）**：Git push 与令牌接口都是知识库的合法写入通道，后端会自动收敛同步，但**同一个变更只应通过一条通道提交一次**。已 push 到 GitHub `main` 的内容会在后台周期同步（默认约 45 秒拉取间隔 + 构建耗时）内自动上线，**不要为了「让网页赶紧更新」而再用令牌 `save` 一遍同一内容**（服务端保存前会先 fetch 并快进对齐最新基线，若目标文件与线上源文件字节一致会直接返回 `noop: true`，不会重复提交；但若两次内容不同、而你在旧基线上强写，仍可能制造分叉冲突）。保存前养成先 `GET /api/agent/page` 核对线上源文件的习惯：线上已包含你的修改就直接结束，不要重复保存。
+
 1. **先预检再保存**：保存前调用 `POST <站点前缀>/api/agent/validate`（Content-Type: application/json，Body 与 save 完全相同），秒级返回 `valid=true` 再执行保存，避免拿线上 20~40 秒构建去试错。
 2. **上传附件**：调用 `POST <站点前缀>/api/agent/upload`（Content-Type: application/octet-stream，Body 为文件原始字节，文件名放 `?filename=<encodeURIComponent(文件名)>`），支持 zip/pdf/md/txt/png/jpg/jpeg/webp、最大 20MB。返回的 `attachment.markdownSnippet` 直接写进页面正文 `content`。
 3. **正文链接写标准 Markdown 即可**：站点已内置附件链接插件，`[下载 xx](/attachments/xx.zip)` 在构建时会自动加 base 前缀与 `download` 属性。不要手写 `/kb/` 前缀，也不要写 `<a href="../...">`。
-4. **读取与保存**：读取源正文用 `GET <站点前缀>/api/agent/page?group=<groupId>&slug=<slug>`；保存用 `POST <站点前缀>/api/agent/save`（`kind: 'page'` 或 `kind: 'link'`）。返回 `ok=true` 且 `published=true` 即已上线。
+4. **读取与保存**：读取源正文用 `GET <站点前缀>/api/agent/page?group=<groupId>&slug=<slug>`；保存用 `POST <站点前缀>/api/agent/save`（`kind: 'page'` 或 `kind: 'link'`）。
+   - 正常返回：`ok=true` 且 `published=true` 表示已构建并切换上线。返回 `published: true, gitPushScheduled: true, gitPushed: false` 是**正常异步状态**（网页已上线，GitHub 由服务端后台自动推送），**切勿重复调 `save` 或自己再 `git push` 同一内容**。`noop: true, gitCommitted: false` 表示内容无变化被幂等忽略（不产生新提交），同样属于成功。
+   - 写前基线保护失败（**本次零写入**，响应带 `savedToGit: false, gitCommitted: false`，文件中不会出现你的修改）：HTTP **409 `base_diverged`**（服务器有未推本地提交且 GitHub 有新提交，已触发后台自动收敛）、HTTP **409 `worktree_dirty` / `repo_busy` / `base_sync_failed`**（服务器工作区脏 / 有未完成 rebase 或锁 / 快进拉取失败）、HTTP **503 `base_check_unavailable`**（暂时连不上 GitHub 做 fetch 基线核对）。遇到 409/503 不要盲目并发重发：先只读检查状态、间隔十几秒后用相同内容重试一次；仍失败则联系运维按 `deploy/online-server.md` 第 4 节 SOP 处理（运维严禁 `git reset --hard`）。
 5. **批量导入本地已就绪的页面（线上场景）**：若文件已经在目标仓库工作区（例如 Agent 有服务器或共享工作区写文件权限、但没有 GitHub 权限），调用 `POST <站点前缀>/api/agent/import`（Bearer 写令牌，`Content-Type: application/json`），Body 为 `{ "groupId": "venus", "dryRun": true }` 先预检，再传 `{ "groupId": "venus" }` 正式导入。校验在毫秒级完成、不过构建试错；默认整批事务失败返回 400 且 catalog 零改动。服务端会在 `enqueueSave` 串行队列里完成写 catalog、本地 commit、构建切换 `current` release 并调度后台 Git 同步（**不要在运行中的服务器 `/opt/rill-dev-kb/repo` 手工跑写模式 `portal.mjs import`**，那会绕过服务串行队列且不构建发布）。导入到 `venus` 组会强制四行元信息、一主题一页、`venus-exp-`/`venus-project-` 前缀与「已合并」6 行短格式；导入到 `market` 及 `market-*` 子组则使用普通 slug 与普通 Markdown（仍禁止 `venus-` 前缀混入）。失败的 `skipped` 会给出每篇具体原因，不要试图用 `autoDiscover` 绕过治理。
 6. 这些令牌只能调用 `/api/agent/*` 与静态读取，不能用于管理接口（`/api/admin/*`，包括 `/api/admin/import`）；401 表示令牌过期、吊销或归属管理员已被移出名单。
 

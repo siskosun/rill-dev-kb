@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 132672,
-        "kbPort": 51394,
-        "proxyPort": 51395
+        "pid": 143440,
+        "kbPort": 53328,
+        "proxyPort": 53329
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:51395/kb/"
+        "finalUrl": "http://127.0.0.1:53329/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:51395/auth/callback"
+        "redirectUri": "http://127.0.0.1:53329/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:51395/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:53329/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:51395/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:53329/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -125,7 +125,7 @@
       "pass": true,
       "detail": {
         "buildMode": "content-only",
-        "buildDurationMs": 11668
+        "buildDurationMs": 11850
       }
     },
     {
@@ -136,14 +136,14 @@
       "name": "本地提交已立即 commit 且无需等待远端 push 即可返回",
       "pass": true,
       "detail": {
-        "headAfter1": "966478c6"
+        "headAfter1": "1f5144b9"
       }
     },
     {
       "name": "后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐",
       "pass": true,
       "detail": {
-        "remoteHeadAfter1": "966478c6"
+        "remoteHeadAfter1": "1f5144b9"
       }
     },
     {
@@ -174,8 +174,9 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225075957-06162a",
-          "20261225080013-f1779e",
+          "20261225084847-157950",
+          "20261225084910-34f683",
+          "20261225084926-d12517",
           "initial"
         ]
       }
@@ -220,7 +221,7 @@
         "status": 200,
         "via": "agent-token",
         "buildMode": "content-only",
-        "buildDurationMs": 11587
+        "buildDurationMs": 12123
       }
     },
     {
@@ -341,6 +342,31 @@
       "pass": true,
       "detail": {
         "reason": "当前网络不在受管电脑网段（PC_IPS）内"
+      }
+    },
+    {
+      "name": "直接 push 到 GitHub 后周期 reconcile 自动拉取并构建切换 release，无需 save 即上线且本地/远端 SHA 对齐",
+      "pass": true,
+      "detail": {
+        "httpStatus": 200,
+        "localHead": "fafee86b9c915a87b79cbbff93beb19b2a24b0e8",
+        "publishSha": "fafee86b9c915a87b79cbbff93beb19b2a24b0e8",
+        "publishBy": "git-reconcile"
+      }
+    },
+    {
+      "name": "Git push 自动发布的 release 在 market/ 与 public/ 双视图中均包含该页面",
+      "pass": true
+    },
+    {
+      "name": "Git push 自动上线过程 KB 服务进程未重启（PID 不变）",
+      "pass": true
+    },
+    {
+      "name": "本次 release 由内置 reconcile 自动构建发布（记录于 publish-state.json）",
+      "pass": true,
+      "detail": {
+        "by": "git-reconcile"
       }
     },
     {

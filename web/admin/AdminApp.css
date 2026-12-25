@@ -224,6 +224,32 @@
   white-space: nowrap;
 }
 
+.rill-admin__git-alert {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  border: 1px solid;
+  word-break: break-word;
+}
+.rill-admin__git-alert--info {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e3a8a;
+}
+.rill-admin__git-alert--warn {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #78350f;
+}
+.rill-admin__git-alert--error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #7f1d1d;
+  font-weight: 500;
+}
+
 .rill-export-box {
   margin-bottom: 16px;
   padding: 14px 16px;

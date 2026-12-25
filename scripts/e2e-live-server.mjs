@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { planSavePayload } from './portal-store.ts';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const requireFromRoot = createRequire(path.join(projectRoot, 'package.json'));
@@ -375,6 +376,7 @@ try {
     KB_AUTO_BUILD: '1',
     KB_KEEP_RELEASES: '4',
     KB_GIT_SYNC_DEBOUNCE_MS: '800',
+    KB_GIT_RECONCILE_INTERVAL_MS: '3000',
   });
 
   kbChild = spawn(process.execPath, [path.join(repoDir, 'server', 'kb-server.mjs')], {
@@ -761,6 +763,69 @@ try {
   const nonPcSess = await nonPcPage.evaluate(async (origin) => await (await fetch(`${origin}/kb/api/auth/session`)).json(), proxyOrigin);
   assert(nonPcSess.authenticated === true && nonPcSess.isAdmin === false && nonPcSess.writeBlockedReason.includes('PC_IPS'), '内网非 PC_IPS 网段的登录管理员同样无写权限', { reason: nonPcSess.writeBlockedReason });
   await nonPcCtx.close();
+
+  // 外部直接 push 到 GitHub（bare origin）→ 周期 reconcile 自动拉取、双视图构建并原子切 current，无需任何 save
+  const externalCloneDir = path.join(tmpRoot, 'external-push-clone');
+  runGit(tmpRoot, ['clone', remoteDir.replace(/\\/g, '/'), externalCloneDir]);
+  runGit(externalCloneDir, ['config', 'user.name', 'External Git Agent']);
+  runGit(externalCloneDir, ['config', 'user.email', 'external-agent@example.com']);
+  const gitPushMarker = 'EXTERNAL_GIT_PUSH_AUTO_PUBLISH_001';
+  const externalPlan = planSavePayload(
+    {
+      kind: 'page',
+      groupId: 'guide',
+      slug: 'external-git-auto-page',
+      title: '外部推送自动上线页',
+      summary: '验证直接推 Git 后周期 reconcile 自动上线',
+      content: `## 外部 Git 推送自动发布\n\n${gitPushMarker}\n`,
+    },
+    externalCloneDir,
+  );
+  for (const f of externalPlan.files) fs.writeFileSync(path.join(externalCloneDir, f.path), f.content, 'utf8');
+  runGit(externalCloneDir, ['add', '-A', '--', ...externalPlan.writtenFiles]);
+  runGit(externalCloneDir, ['commit', '-m', 'docs(guide): external git push auto publish page']);
+  runGit(externalCloneDir, ['push', 'origin', 'main']);
+
+  const externalRemoteSha = runGit(externalCloneDir, ['rev-parse', 'HEAD']);
+  const gitAutoDeadline = Date.now() + 90_000;
+  let gitAutoLive = false;
+  let lastGitProbe = null;
+  while (Date.now() < gitAutoDeadline) {
+    const pageRes = await fetch(`${proxyOrigin}/kb/guide/external-git-auto-page.md`, {
+      headers: { Authorization: `Bearer ${AGENT_TOKEN}` },
+    }).catch(() => null);
+    const pageText = pageRes ? await pageRes.text() : '';
+    const stateRaw = fs.existsSync(path.join(dataDir, 'publish-state.json'))
+      ? JSON.parse(fs.readFileSync(path.join(dataDir, 'publish-state.json'), 'utf8'))
+      : null;
+    const localHead = runGit(repoDir, ['rev-parse', 'HEAD']);
+    lastGitProbe = {
+      httpStatus: pageRes?.status || 0,
+      localHead,
+      publishSha: stateRaw?.gitCommitSha || '',
+      publishBy: stateRaw?.by || '',
+    };
+    if (
+      pageRes?.status === 200 &&
+      pageText.includes(gitPushMarker) &&
+      localHead === externalRemoteSha &&
+      stateRaw?.gitCommitSha === externalRemoteSha
+    ) {
+      gitAutoLive = true;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  assert(gitAutoLive, '直接 push 到 GitHub 后周期 reconcile 自动拉取并构建切换 release，无需 save 即上线且本地/远端 SHA 对齐', lastGitProbe);
+  const curAfterGitPush = fs.realpathSync(currentLink);
+  assert(
+    fs.existsSync(path.join(curAfterGitPush, 'market', 'guide', 'external-git-auto-page.html')) &&
+      fs.existsSync(path.join(curAfterGitPush, 'public', 'guide', 'external-git-auto-page.html')),
+    'Git push 自动发布的 release 在 market/ 与 public/ 双视图中均包含该页面',
+  );
+  assert(kbChild.exitCode === null && kbChild.pid === originalKbPid, 'Git push 自动上线过程 KB 服务进程未重启（PID 不变）');
+  const finalPublishState = JSON.parse(fs.readFileSync(path.join(dataDir, 'publish-state.json'), 'utf8'));
+  assert(finalPublishState.by === 'git-reconcile', '本次 release 由内置 reconcile 自动构建发布（记录于 publish-state.json）', { by: finalPublishState.by });
 
   const cleanConsole = report.consoleErrors.filter(
     (e) =>

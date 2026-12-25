@@ -14,7 +14,7 @@ import {
 import { createAgentTokenStore } from './agent-tokens.mjs';
 import { writeUploadedFileToRepo } from './upload-store.mjs';
 import { validateSavePayloadForKb } from './validate-content.ts';
-import { applySavePayload, loadCatalog, readPageForEditor } from '../scripts/portal-store.ts';
+import { loadCatalog, planSavePayload, readPageForEditor, writeFileAtomic } from '../scripts/portal-store.ts';
 import { importDirectoryToCatalog } from '../scripts/import-pages.ts';
 import { createMarketAccessService } from './market-access.mjs';
 import { buildDualVariantArtifacts, isReleaseDirValid, resolveVariantRootFromRelease } from '../scripts/release-variants.mjs';
@@ -173,7 +173,7 @@ function decodeUploadFilename(req, url) {
   }
 }
 
-function runChild(command, args, { cwd, env, timeoutMs, maxBufferBytes = 4 * 1024 * 1024 }) {
+export function runChild(command, args, { cwd, env, timeoutMs, maxBufferBytes = 4 * 1024 * 1024 }) {
   return new Promise((resolve) => {
     const startedAt = Date.now();
     let child;
@@ -184,6 +184,7 @@ function runChild(command, args, { cwd, env, timeoutMs, maxBufferBytes = 4 * 102
         shell: false,
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
+        detached: process.platform !== 'win32',
       });
     } catch (error) {
       resolve({
@@ -203,9 +204,17 @@ function runChild(command, args, { cwd, env, timeoutMs, maxBufferBytes = 4 * 102
     const timer = setTimeout(() => {
       timedOut = true;
       try {
-        child.kill('SIGKILL');
+        if (process.platform !== 'win32' && child.pid) {
+          process.kill(-child.pid, 'SIGKILL');
+        } else {
+          child.kill('SIGKILL');
+        }
       } catch {
-        // 进程可能已退出
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // 进程可能已退出
+        }
       }
     }, timeoutMs);
 
@@ -388,12 +397,42 @@ export function createKbServer(options) {
     lastSyncedSha: '',
   };
   let gitSyncTimer = null;
+  let gitReconcileTimer = null;
   let gitSyncFailures = 0;
   const stateFile = path.join(config.dataDir, 'publish-state.json');
   try {
     if (fs.existsSync(stateFile)) lastPublish = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
   } catch {
     lastPublish = null;
+  }
+
+  const reconcileStateFile = path.join(config.dataDir, 'git-reconcile-state.json');
+  const gitReconcileState = {
+    lastFetchAt: '',
+    lastReconcileAt: '',
+    lastError: '',
+    lastAction: '',
+    backendRestartRecommended: false,
+  };
+  try {
+    if (fs.existsSync(reconcileStateFile)) {
+      const saved = JSON.parse(fs.readFileSync(reconcileStateFile, 'utf8'));
+      for (const k of Object.keys(gitReconcileState)) {
+        if (k in saved && k !== 'backendRestartRecommended') gitReconcileState[k] = saved[k];
+      }
+    }
+  } catch {
+    // 持久化同步状态损坏时从空状态重建，ahead/behind 仍实时从 git 读取
+  }
+
+  function saveGitReconcileState() {
+    try {
+      const tmp = `${reconcileStateFile}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+      fs.writeFileSync(tmp, JSON.stringify(gitReconcileState, null, 2), { encoding: 'utf8', mode: 0o600 });
+      fs.renameSync(tmp, reconcileStateFile);
+    } catch {
+      // 状态文件写失败不影响 Git 同步主流程
+    }
   }
 
   const enqueueSave = (fn) => {
@@ -409,7 +448,7 @@ export function createKbServer(options) {
     if (gitSyncTimer) clearTimeout(gitSyncTimer);
     gitSyncTimer = setTimeout(() => {
       gitSyncTimer = null;
-      triggerGitSync();
+      void enqueueReconcileRun('debounce');
     }, Math.max(0, delayMs));
     if (typeof gitSyncTimer.unref === 'function') gitSyncTimer.unref();
   }
@@ -421,69 +460,7 @@ export function createKbServer(options) {
     armGitSyncTimer(config.gitSyncDebounceMs);
   }
 
-  async function runGitSyncOnce() {
-    const gitIdentity = {
-      GIT_AUTHOR_NAME: 'Rill KB Web Editor',
-      GIT_COMMITTER_NAME: 'Rill KB Web Editor',
-      GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
-      GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
-    };
-    try {
-      await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
-    } catch (e1) {
-      await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
-      return { ok: false, error: e1 instanceof Error ? e1.message : String(e1) };
-    }
-    try {
-      await runGit(['push', 'origin', config.gitBranch], gitIdentity);
-    } catch (e2) {
-      try {
-        await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
-        await runGit(['push', 'origin', config.gitBranch], gitIdentity);
-      } catch (e3) {
-        await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
-        return { ok: false, error: e3 instanceof Error ? e3.message : String(e3) };
-      }
-    }
-    const headSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
-    return { ok: true, headSha };
-  }
-
-  function triggerGitSync() {
-    if (gitSyncState.running || !gitSyncState.pending) return;
-    gitSyncState.running = true;
-    gitSyncState.pending = false;
-    gitSyncState.state = 'running';
-    enqueueSave(runGitSyncOnce)
-      .then((res) => {
-        gitSyncState.running = false;
-        gitSyncState.lastSyncAt = new Date().toISOString();
-        if (res.ok) {
-          gitSyncFailures = 0;
-          gitSyncState.state = 'ok';
-          gitSyncState.lastError = '';
-          gitSyncState.lastSyncedSha = res.headSha;
-        } else {
-          gitSyncFailures += 1;
-          gitSyncState.state = 'error';
-          gitSyncState.lastError = String(res.error || 'Git 后台同步失败').slice(0, 400);
-          if (gitSyncFailures <= 3) {
-            gitSyncState.pending = true;
-            armGitSyncTimer(Math.min(120000, 15000 * gitSyncFailures));
-          }
-        }
-        if (gitSyncState.pending && !gitSyncTimer) {
-          armGitSyncTimer(config.gitSyncDebounceMs);
-        }
-      })
-      .catch((err) => {
-        gitSyncState.running = false;
-        gitSyncState.state = 'error';
-        gitSyncState.lastError = String(err?.message || err).slice(0, 400);
-      });
-  }
-
-  async function runGit(args, extraEnv = {}) {
+  async function runGit(args, extraEnv = {}, opts = {}) {
     const env = {
       ...process.env,
       GIT_TERMINAL_PROMPT: '0',
@@ -493,12 +470,361 @@ export function createKbServer(options) {
     const res = await runChild(config.gitBin, fullArgs, {
       cwd: config.repoDir,
       env,
-      timeoutMs: 45_000,
+      timeoutMs: opts.timeoutMs || 45_000,
     });
     if (res.code !== 0) {
       throw new Error(`git ${args[0]} 失败（退出码 ${res.code}）：${tailText(res.stderr || res.stdout, 800)}`);
     }
     return res;
+  }
+
+  function gitIdentityFor(actorNameRaw) {
+    const actorName = sanitizeGitIdentityName(actorNameRaw || 'KB Editor');
+    return {
+      GIT_AUTHOR_NAME: actorName,
+      GIT_COMMITTER_NAME: actorName,
+      GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
+      GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
+    };
+  }
+
+  function hasGitDir() {
+    return fs.existsSync(path.join(config.repoDir, '.git'));
+  }
+
+  function hasUnfinishedGitState() {
+    if (!hasGitDir()) return false;
+    return ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'index.lock'].some((name) =>
+      fs.existsSync(path.join(config.repoDir, '.git', name)),
+    );
+  }
+
+  async function hasOriginRemote() {
+    if (!hasGitDir()) return false;
+    try {
+      await runGit(['remote', 'get-url', 'origin'], { GIT_OPTIONAL_LOCKS: '0' }, { timeoutMs: 5_000 });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function listTrackedDirtyFiles() {
+    const out = (await runGit(['status', '--porcelain', '--untracked-files=no'], { GIT_OPTIONAL_LOCKS: '0' }, { timeoutMs: 10_000 })).stdout;
+    return out
+      .split('\n')
+      .map((s) => s.trimEnd())
+      .filter(Boolean)
+      .map((s) => s.slice(3).trim());
+  }
+
+  async function readAheadBehind(ref = `origin/${config.gitBranch || 'main'}`) {
+    const out = (await runGit(['rev-list', '--left-right', '--count', `HEAD...${ref}`], { GIT_OPTIONAL_LOCKS: '0' }, { timeoutMs: 10_000 })).stdout.trim();
+    const parts = out.split(/\s+/);
+    return { ahead: Number(parts[0] || 0) || 0, behind: Number(parts[1] || 0) || 0 };
+  }
+
+  function isContentOnlyRepoPath(rel) {
+    if (rel === 'portal/catalog.json' || rel === 'docs/v1/index.mdx') return true;
+    if (!rel.startsWith('docs/v1/') || rel.startsWith('docs/v1/api/')) return false;
+    return rel.endsWith('.md') || rel.endsWith('/_meta.json');
+  }
+
+  function contentOnlyEnabled() {
+    return shouldUseContentBuild(
+      { kind: 'page', item: { file: 'guide/_probe.md' } },
+      config.repoDir,
+      config.fastContentBuild,
+    );
+  }
+
+  function canReconcileGit() {
+    return Boolean(config.gitPush && config.gitAutoCommit && hasGitDir());
+  }
+
+  async function runReconcileOnce() {
+    if (!canReconcileGit()) return { ok: true, skipped: true, headSha: '' };
+    const branch = config.gitBranch || 'main';
+    if (hasUnfinishedGitState()) {
+      return { ok: false, error: '仓库存在未完成的 rebase / merge 或 index.lock，已跳过自动 Git 同步，需人工检查（不会 reset 工作区）' };
+    }
+    const dirtyBefore = await listTrackedDirtyFiles();
+    if (dirtyBefore.length > 0) {
+      return { ok: false, error: `工作区存在未提交改动，已跳过自动拉取以免覆盖：${dirtyBefore.slice(0, 5).join(', ')}` };
+    }
+
+    await runGit(['fetch', 'origin', branch], {}, { timeoutMs: config.gitFetchTimeoutMs });
+    gitReconcileState.lastFetchAt = new Date().toISOString();
+
+    const originRef = `origin/${branch}`;
+    const oldHead = (await runGit(['rev-parse', 'HEAD'], { GIT_OPTIONAL_LOCKS: '0' })).stdout.trim();
+    let ab = await readAheadBehind(originRef);
+    let lastAction = 'none';
+
+    if (ab.behind > 0) {
+      try {
+        if (ab.ahead === 0) {
+          await runGit(['pull', '--ff-only', 'origin', branch], {}, { timeoutMs: 60_000 });
+          lastAction = 'ff-pull';
+        } else {
+          await runGit(['pull', '--rebase', 'origin', branch], gitIdentityFor('Rill KB Web Editor'), { timeoutMs: 60_000 });
+          lastAction = 'rebase-pull';
+        }
+      } catch (pullErr) {
+        await runGit(['rebase', '--abort'], gitIdentityFor('Rill KB Web Editor')).catch(() => {});
+        throw new Error(`同步远端基线失败（已回滚 rebase、保留本地网页提交，绝不 reset --hard）：${pullErr instanceof Error ? pullErr.message : String(pullErr)}`);
+      }
+    }
+
+    let abAfterPull = await readAheadBehind(originRef);
+    if (abAfterPull.ahead > 0 && abAfterPull.behind === 0) {
+      try {
+        await runGit(['push', 'origin', branch], {}, { timeoutMs: 60_000 });
+        lastAction = lastAction === 'none' ? 'push' : `${lastAction}+push`;
+      } catch {
+        try {
+          await runGit(['pull', '--rebase', 'origin', branch], gitIdentityFor('Rill KB Web Editor'), { timeoutMs: 60_000 });
+          await runGit(['push', 'origin', branch], {}, { timeoutMs: 60_000 });
+          lastAction = lastAction === 'none' ? 'rebase-push' : `${lastAction}+rebase-push`;
+        } catch (retryErr) {
+          await runGit(['rebase', '--abort'], gitIdentityFor('Rill KB Web Editor')).catch(() => {});
+          throw new Error(`推送本地提交到 GitHub 失败（保留本地提交，后台将继续重试）：${retryErr instanceof Error ? retryErr.message : String(retryErr)}`);
+        }
+      }
+    }
+
+    const finalHead = (await runGit(['rev-parse', 'HEAD'], { GIT_OPTIONAL_LOCKS: '0' })).stdout.trim();
+    ab = await readAheadBehind(originRef);
+    if (ab.behind > 0 || ab.ahead > 0) {
+      gitReconcileState.lastAction = lastAction;
+      gitReconcileState.lastReconcileAt = new Date().toISOString();
+      saveGitReconcileState();
+      return {
+        ok: false,
+        error: `Git 同步后仍未与远端对齐（本地领先 ${ab.ahead}、落后 ${ab.behind}），后台将继续周期重试`,
+      };
+    }
+
+    let publishedRelease = '';
+    if (config.autoBuild && (finalHead !== oldHead || !lastPublish || lastPublish.gitCommitSha !== finalHead)) {
+      let changedPaths = [];
+      const diffBase = finalHead !== oldHead ? oldHead : lastPublish?.gitCommitSha || '';
+      if (diffBase && diffBase !== finalHead) {
+        try {
+          const diffOut = (await runGit(['diff', '--name-only', diffBase, finalHead], { GIT_OPTIONAL_LOCKS: '0' })).stdout;
+          changedPaths = diffOut.split('\n').map((s) => s.trim()).filter(Boolean);
+        } catch {
+          changedPaths = [];
+        }
+      }
+      if (changedPaths.some((p) => p.startsWith('server/') || p === 'package.json' || p === 'package-lock.json')) {
+        gitReconcileState.backendRestartRecommended = true;
+      }
+      const fullContentOnly = changedPaths.length > 0 && changedPaths.every(isContentOnlyRepoPath) && contentOnlyEnabled();
+      const buildMode = fullContentOnly ? 'content-only' : 'full';
+      const built = await runDualBuildAndSwitch({
+        fullContentOnly,
+        buildMode,
+        session: { name: 'git-reconcile' },
+        gitCommitSha: finalHead,
+      });
+      if (!built.ok) {
+        gitReconcileState.lastError = `Git 已同步到 ${finalHead.slice(0, 8)}，但双视图构建未通过（${built.failedVariant}），线上继续展示上一 release`;
+        saveGitReconcileState();
+        return { ok: false, error: gitReconcileState.lastError };
+      }
+      publishedRelease = built.releaseName;
+      lastAction = lastAction === 'none' ? 'publish' : `${lastAction}+publish`;
+    }
+
+    gitReconcileState.lastReconcileAt = new Date().toISOString();
+    gitReconcileState.lastError = '';
+    gitReconcileState.lastAction = lastAction;
+    saveGitReconcileState();
+    return { ok: true, headSha: finalHead, release: publishedRelease, action: lastAction };
+  }
+
+  function enqueueReconcileRun(source = 'manual') {
+    if (gitSyncState.running) {
+      gitSyncState.pending = true;
+      return Promise.resolve({ ok: true, skipped: true });
+    }
+    if (gitSyncTimer) {
+      clearTimeout(gitSyncTimer);
+      gitSyncTimer = null;
+    }
+    gitSyncState.running = true;
+    gitSyncState.pending = false;
+    gitSyncState.state = 'running';
+    return enqueueSave(runReconcileOnce)
+      .then((res) => {
+        gitSyncState.lastSyncAt = new Date().toISOString();
+        if (res.skipped) {
+          gitSyncState.state = config.gitPush ? 'idle' : 'disabled';
+          return res;
+        }
+        if (res.ok) {
+          gitSyncFailures = 0;
+          gitSyncState.state = 'ok';
+          gitSyncState.lastError = '';
+          gitSyncState.lastSyncedSha = res.headSha || '';
+        } else {
+          gitSyncFailures += 1;
+          gitSyncState.state = 'error';
+          gitSyncState.lastError = String(res.error || 'Git 后台同步失败').slice(0, 400);
+          gitReconcileState.lastError = gitSyncState.lastError;
+          gitReconcileState.lastReconcileAt = new Date().toISOString();
+          saveGitReconcileState();
+          if (source !== 'interval' && gitSyncFailures <= 3) {
+            gitSyncState.pending = true;
+            armGitSyncTimer(Math.min(120000, 15000 * gitSyncFailures));
+          }
+        }
+        return res;
+      })
+      .catch((err) => {
+        const msg = String(err?.message || err).slice(0, 400);
+        gitSyncFailures += 1;
+        gitSyncState.lastSyncAt = new Date().toISOString();
+        gitSyncState.state = 'error';
+        gitSyncState.lastError = msg;
+        gitReconcileState.lastError = msg;
+        gitReconcileState.lastReconcileAt = new Date().toISOString();
+        saveGitReconcileState();
+        if (source !== 'interval' && gitSyncFailures <= 3) {
+          gitSyncState.pending = true;
+          armGitSyncTimer(Math.min(120000, 15000 * gitSyncFailures));
+        }
+        return { ok: false, error: msg };
+      })
+      .finally(() => {
+        gitSyncState.running = false;
+        if (gitSyncState.pending && !gitSyncTimer) {
+          gitSyncState.pending = false;
+          armGitSyncTimer(config.gitSyncDebounceMs);
+        }
+      });
+  }
+
+  function triggerReconcile() {
+    return enqueueReconcileRun('manual');
+  }
+
+  if (config.gitPush && config.gitAutoCommit && config.gitReconcileIntervalMs > 0) {
+    gitReconcileTimer = setInterval(() => {
+      void enqueueReconcileRun('interval');
+    }, config.gitReconcileIntervalMs);
+    if (typeof gitReconcileTimer.unref === 'function') gitReconcileTimer.unref();
+  }
+
+  async function ensureSaveBaseFresh() {
+    if (!config.saveBaseCheck || !config.gitAutoCommit || !hasGitDir()) return null;
+    if (!(await hasOriginRemote())) return null;
+    const branch = config.gitBranch || 'main';
+
+    const reject = (httpStatus, code, error, extra = {}) => ({
+      httpStatus,
+      body: {
+        ok: false,
+        code,
+        error,
+        savedToGit: false,
+        gitCommitted: false,
+        gitPushed: false,
+        published: false,
+        ...extra,
+      },
+    });
+
+    if (hasUnfinishedGitState()) {
+      return reject(409, 'repo_busy', '仓库存在未完成的 rebase / merge 或 Git 锁文件，本次未写入任何文件，请联系运维处理');
+    }
+
+    try {
+      await runGit(['fetch', 'origin', branch], {}, { timeoutMs: config.gitFetchTimeoutMs });
+      gitReconcileState.lastFetchAt = new Date().toISOString();
+      saveGitReconcileState();
+    } catch (fetchErr) {
+      return reject(
+        503,
+        'base_check_unavailable',
+        `无法连接 GitHub 核对最新基线（git fetch 失败），本次未写入任何文件，请稍后重试：${fetchErr instanceof Error ? fetchErr.message : String(fetchErr)}`,
+      );
+    }
+
+    const dirty = await listTrackedDirtyFiles();
+    if (dirty.length > 0) {
+      return reject(409, 'worktree_dirty', `仓库工作区存在未提交改动（${dirty.slice(0, 5).join(', ')}），为避免混入其他修改本次未写入，请联系运维处理`);
+    }
+
+    let ab = await readAheadBehind(`origin/${branch}`);
+    const baseInfo = { ahead: ab.ahead, behind: ab.behind, branch };
+    if (ab.behind > 0 && ab.ahead > 0) {
+      void triggerReconcile();
+      return reject(
+        409,
+        'base_diverged',
+        `服务器本地提交与 GitHub ${branch} 分叉（本地领先 ${ab.ahead}、落后 ${ab.behind}），本次未写入文件；已触发后台同步收敛，请稍后重试或联系运维`,
+        { base: baseInfo },
+      );
+    }
+
+    if (ab.behind > 0 && ab.ahead === 0) {
+      try {
+        await runGit(['pull', '--ff-only', 'origin', branch], {}, { timeoutMs: 60_000 });
+      } catch (pullErr) {
+        return reject(
+          409,
+          'base_sync_failed',
+          `快进同步 GitHub 最新基线失败（未执行合并或 rebase，本次未写入页面）：${pullErr instanceof Error ? pullErr.message : String(pullErr)}`,
+          { base: baseInfo },
+        );
+      }
+      ab = await readAheadBehind(`origin/${branch}`);
+      baseInfo.ahead = ab.ahead;
+      baseInfo.behind = ab.behind;
+      baseInfo.fastForwarded = true;
+    }
+
+    return null;
+  }
+
+  async function collectGitRepoStatus() {
+    const base = {
+      enabled: canReconcileGit(),
+      hasGitDir: hasGitDir(),
+      ahead: 0,
+      behind: 0,
+      headSha: '',
+      originSha: '',
+      clean: true,
+      dirtyTracked: [],
+      unfinishedGitState: hasUnfinishedGitState(),
+      lastFetchAt: gitReconcileState.lastFetchAt,
+      lastReconcileAt: gitReconcileState.lastReconcileAt,
+      reconcileError: gitReconcileState.lastError || '',
+      reconcileAction: gitReconcileState.lastAction || '',
+      backendRestartRecommended: Boolean(gitReconcileState.backendRestartRecommended),
+    };
+    if (!hasGitDir()) return base;
+    try {
+      base.headSha = (await runGit(['rev-parse', 'HEAD'], { GIT_OPTIONAL_LOCKS: '0' }, { timeoutMs: 5_000 })).stdout.trim();
+      try {
+        base.originSha = (await runGit(['rev-parse', `origin/${config.gitBranch || 'main'}`], { GIT_OPTIONAL_LOCKS: '0' }, { timeoutMs: 5_000 })).stdout.trim();
+      } catch {
+        base.originSha = '';
+      }
+      if (base.originSha) {
+        const ab = await readAheadBehind(`origin/${config.gitBranch || 'main'}`);
+        base.ahead = ab.ahead;
+        base.behind = ab.behind;
+      }
+      base.dirtyTracked = (await listTrackedDirtyFiles()).slice(0, 20);
+      base.clean = base.dirtyTracked.length === 0;
+    } catch (err) {
+      base.reconcileError = base.reconcileError || `读取 Git 状态失败：${String(err?.message || err).slice(0, 200)}`;
+    }
+    return base;
   }
 
   async function commitAndPushUploadedFile(repoRelPath, displayName, actorNameRaw) {
@@ -628,7 +954,8 @@ export function createKbServer(options) {
     fs.mkdirSync(config.releasesDir, { recursive: true });
     fs.rmSync(stagingDir, { recursive: true, force: true });
 
-    const dual = await buildDualVariantArtifacts(execNode, {
+    const buildArtifacts = options.buildDualVariantArtifacts || buildDualVariantArtifacts;
+    const dual = await buildArtifacts(execNode, {
       repoDir: config.repoDir,
       nodeBin: config.nodeBin,
       basePath: config.basePath || '/',
@@ -692,21 +1019,103 @@ export function createKbServer(options) {
 
   async function performSave(payload, session) {
     await assertPayloadMarketAllowed(payload, session?.openId);
-    const saved = applySavePayload(payload, config.repoDir);
+    const baseReject = await ensureSaveBaseFresh();
+    if (baseReject) return baseReject;
+
+    const plan = planSavePayload(payload, config.repoDir);
     const warnings = [];
     const gitInfo = { committed: false, commitSha: '', pushed: false };
-    const hasGitDir = fs.existsSync(path.join(config.repoDir, '.git'));
+    const hasGit = hasGitDir();
+    const canGitCommit = Boolean(config.gitAutoCommit && hasGit);
 
-    if (config.gitAutoCommit && hasGitDir) {
-      const actorName = sanitizeGitIdentityName(session?.name || 'Agent');
-      const gitIdentity = {
-        GIT_AUTHOR_NAME: actorName,
-        GIT_COMMITTER_NAME: actorName,
-        GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
-        GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
+    if (plan.noop) {
+      gitInfo.commitSha = hasGit ? (await runGit(['rev-parse', 'HEAD'], { GIT_OPTIONAL_LOCKS: '0' })).stdout.trim() : '';
+      let publishedNow = Boolean(config.autoBuild && lastPublish?.release && lastPublish.gitCommitSha === gitInfo.commitSha);
+      let releaseName = lastPublish?.release || '';
+      let buildMode = 'none';
+      let buildDurationMs = 0;
+      if (config.autoBuild && (!lastPublish || lastPublish.gitCommitSha !== gitInfo.commitSha)) {
+        buildMode = contentOnlyEnabled() ? 'content-only' : 'full';
+        const built = await runDualBuildAndSwitch({
+          fullContentOnly: buildMode === 'content-only',
+          buildMode,
+          session: session || { name: 'noop-sync' },
+          gitCommitSha: gitInfo.commitSha,
+        });
+        buildDurationMs = built.buildDurationMs;
+        releaseName = built.releaseName;
+        if (!built.ok) {
+          return {
+            httpStatus: 500,
+            body: {
+              ok: false,
+              noop: true,
+              savedToGit: false,
+              gitCommitted: false,
+              gitPushed: false,
+              published: false,
+              buildMode,
+              item: plan.item,
+              route: plan.route,
+              catalog: plan.catalog,
+              error: `内容无变化，但补齐当前基线的${built.failedVariant === 'public' ? '公开视图' : '完整视图'}构建未通过，线上仍显示上一版本`,
+              buildLogTail: built.logTail,
+              buildLogName: built.logName,
+            },
+          };
+        }
+        publishedNow = true;
+      }
+      if (config.gitPush && canGitCommit) scheduleGitSync();
+      return {
+        httpStatus: 200,
+        body: {
+          ok: true,
+          kind: plan.kind,
+          noop: true,
+          item: plan.item,
+          route: plan.route,
+          fileStructureChanged: false,
+          writtenFiles: plan.writtenFiles,
+          catalog: plan.catalog,
+          savedToGit: canGitCommit,
+          gitCommitted: false,
+          gitCommitSha: gitInfo.commitSha,
+          gitPushed: false,
+          gitPushScheduled: Boolean(config.gitPush && canGitCommit),
+          published: publishedNow,
+          buildMode,
+          release: releaseName,
+          buildDurationMs,
+          warnings,
+          message: publishedNow
+            ? '内容未发生变化，已幂等忽略重复保存（未产生新提交，线上已是最新）'
+            : '内容未发生变化，已跳过重复提交（当前未开启自动构建发布）',
+        },
       };
-      await runGit(['add', '--', 'portal', 'docs'], gitIdentity);
-      const staged = (await runGit(['diff', '--cached', '--name-only'], gitIdentity)).stdout
+    }
+
+    for (const f of plan.files) {
+      writeFileAtomic(path.join(config.repoDir, f.path), f.content);
+    }
+    for (const rel of plan.removedFiles) {
+      fs.rmSync(path.join(config.repoDir, rel), { force: true });
+    }
+    const saved = {
+      ok: true,
+      kind: plan.kind,
+      item: plan.item,
+      route: plan.route,
+      fileStructureChanged: plan.fileStructureChanged,
+      writtenFiles: plan.writtenFiles,
+      catalog: plan.catalog,
+    };
+
+    if (canGitCommit) {
+      const gitIdentity = gitIdentityFor(session?.name || 'Agent');
+      const addPaths = [...new Set([...plan.writtenFiles, ...plan.removedFiles])];
+      await runGit(['add', '-A', '--', ...addPaths], gitIdentity);
+      const staged = (await runGit(['diff', '--cached', '--name-only', '--', ...addPaths], gitIdentity)).stdout
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean);
@@ -724,19 +1133,15 @@ export function createKbServer(options) {
         await runGit(['reset', '-q', '--', ...disallowed], gitIdentity).catch(() => {});
         throw new Error(`安全检查拒绝提交非知识源文件: ${disallowed.join(', ')}`);
       }
-      const hasStagedChanges = staged.length > 0;
-      if (hasStagedChanges) {
+      if (staged.length > 0) {
+        const actorName = gitIdentity.GIT_AUTHOR_NAME;
         const safeTitle = String(saved.item?.title || '').replace(/[\r\n"]/g, ' ').slice(0, 40);
         const msg = `docs(kb): ${saved.kind} "${safeTitle}" via web by ${actorName}`;
         await runGit(['-c', `user.name=${actorName}`, '-c', 'user.email=kb-editor@rill-dev-kb.local', 'commit', '-m', msg], gitIdentity);
         gitInfo.committed = true;
-        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
-      } else {
-        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
       }
-
-      gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
-    } else if (config.gitAutoCommit && !hasGitDir) {
+      gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], { GIT_OPTIONAL_LOCKS: '0' })).stdout.trim();
+    } else if (config.gitAutoCommit && !hasGit) {
       warnings.push('仓库目录尚无 .git，已写入源文件但未执行 git commit');
     }
 
@@ -833,6 +1238,15 @@ export function createKbServer(options) {
     const partial = input.partial === true;
     const dryRun = input.dryRun === true;
     const actorName = sanitizeGitIdentityName(session?.name || 'Agent');
+    if (!dryRun) {
+      const baseReject = await ensureSaveBaseFresh();
+      if (baseReject) {
+        return {
+          httpStatus: baseReject.httpStatus,
+          body: { ...baseReject.body, imported: [], skipped: [], importedCount: 0, skippedCount: 0 },
+        };
+      }
+    }
     const result = importDirectoryToCatalog({
       root: config.repoDir,
       groupId: groupId || undefined,
@@ -881,16 +1295,17 @@ export function createKbServer(options) {
 
     const warnings = [];
     const gitInfo = { committed: false, commitSha: '', pushed: false };
-    const hasGitDir = fs.existsSync(path.join(config.repoDir, '.git'));
-    if (config.gitAutoCommit && hasGitDir) {
-      const gitIdentity = {
-        GIT_AUTHOR_NAME: actorName,
-        GIT_COMMITTER_NAME: actorName,
-        GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
-        GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
-      };
-      await runGit(['add', '--', 'portal', 'docs'], gitIdentity);
-      const staged = (await runGit(['diff', '--cached', '--name-only'], gitIdentity)).stdout
+    const hasGit = hasGitDir();
+    if (config.gitAutoCommit && hasGit) {
+      const gitIdentity = gitIdentityFor(actorName);
+      const importPaths = [
+        ...new Set([
+          ...(Array.isArray(result.writtenFiles) ? result.writtenFiles : []),
+          ...result.imported.map((it) => (it.file.startsWith('docs/') ? it.file : `docs/v1/${it.file}`)),
+        ]),
+      ];
+      await runGit(['add', '-A', '--', ...importPaths], gitIdentity);
+      const staged = (await runGit(['diff', '--cached', '--name-only', '--', ...importPaths], gitIdentity)).stdout
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean);
@@ -912,11 +1327,9 @@ export function createKbServer(options) {
         const msg = `docs(kb): import ${result.imported.length} pages into ${result.groupId} via ${actorName}`;
         await runGit(['-c', `user.name=${actorName}`, '-c', 'user.email=kb-editor@rill-dev-kb.local', 'commit', '-m', msg], gitIdentity);
         gitInfo.committed = true;
-        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
-      } else {
-        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
       }
-    } else if (config.gitAutoCommit && !hasGitDir) {
+      gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], { GIT_OPTIONAL_LOCKS: '0' })).stdout.trim();
+    } else if (config.gitAutoCommit && !hasGit) {
       warnings.push('仓库目录尚无 .git，已写入源文件但未执行 git commit');
     }
 
@@ -1335,6 +1748,7 @@ export function createKbServer(options) {
         }
 
         if (req.method === 'GET' && rel === '/api/admin/status') {
+          const gitRepo = await collectGitRepoStatus();
           sendJson(res, 200, {
             ok: true,
             currentRelease: (() => {
@@ -1346,6 +1760,8 @@ export function createKbServer(options) {
             })(),
             lastPublish,
             gitSync: { ...gitSyncState },
+            gitReconcile: { ...gitReconcileState },
+            gitRepo,
             uptimeSeconds: Math.floor(process.uptime()),
           });
           return;
@@ -1685,7 +2101,22 @@ export function createKbServer(options) {
   server.headersTimeout = 60_000;
   server.keepAliveTimeout = 65_000;
 
-  return { server, config, auth, agentTokens, gitSyncState, scheduleGitSync, marketAccess };
+  server.once('close', () => {
+    if (gitSyncTimer) clearTimeout(gitSyncTimer);
+    if (gitReconcileTimer) clearInterval(gitReconcileTimer);
+  });
+
+  return {
+    server,
+    config,
+    auth,
+    agentTokens,
+    gitSyncState,
+    gitReconcileState,
+    scheduleGitSync,
+    triggerReconcile,
+    marketAccess,
+  };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

@@ -27,12 +27,18 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
         前台串行队列：applySavePayload 写源文件 → 本地 git commit（不碰网络）
         → 内容快路径 node scripts/run-build.mjs --content-only（跳过 tsc/demo 重打包/TypeDoc，复用已有 demos 与 docs/v1/api）
           或完整构建 run-build.mjs（.mdx 或缺少已有产物时回退）→ 原子替换 current symlink → 立即返回 HTTP
-        后台：4 秒防抖后在同一个串行队列里执行 git pull --rebase + git push origin main（批量合并连续保存，失败指数退避自动重试 3 次）
+        写前基线校验（KB_SAVE_BASE_CHECK 默认开启）：落盘前 git fetch 并检查 ahead/behind；
+          纯落后则先 pull --ff-only 对齐再写；分叉返回 409、fetch 失败返回 503，均零写入
+        后台 reconcile（全部排在同一个 enqueueSave 串行队列里，与保存/导入严格互斥）：
+          4 秒防抖（合并连续保存后尽快 push）+ 周期任务（KB_GIT_RECONCILE_INTERVAL_MS 默认 45 秒）：
+          git fetch → 落后则 pull --ff-only（纯落后）或 pull --rebase（有本地未推提交，冲突自动 rebase --abort）→ 本地领先则 git push
+          → HEAD 与线上 lastPublish.gitCommitSha 不一致时自动构建双视图并原子切换 current（Git push 到 GitHub 后无需人工触发即自动上线）
 ```
 
 - 网页（HTML）、每页 `.md`、`llms.txt`、`demos/` 全部来自 `current` 指向的已验证 release 目录，请求只读 release，不直接读构建中的工作目录。
 - 发布新版本通过原子替换 `current` symlink 完成，**KB 进程无需重启、试玩台与 Halo 完全不受影响**，用户下一次请求即看到新版本。
 - 保存只在后端校验通过后才执行；`AGENT_API_TOKEN` 仅允许读取静态内容，没有任何线上写权限。
+- 两条写入通道（Git push 与网页/令牌保存）可在不同时间使用，后端靠「写前基线校验 + 后台统一 reconcile」收敛到同一 `origin/main` 与最新 `current`；**对同一变更仍只应提交一次**——Git push 后网页会在一个周期（默认 45 秒 + 构建耗时）内自动更新，不要再为「让它上线」重复调一次 `save`。
 
 ## 2. 与试玩台完全一致的鉴权与管理员权限规则
 
@@ -81,10 +87,10 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 | --- | --- | --- |
 | GET | `/kb/api/agent/me` | 校验令牌并返回归属管理员姓名与过期时间（不返回 open_id） |
 | GET | `/kb/api/agent/page?group=<groupId>&slug=<slug>` | 从服务器仓库源文件读取该页 Markdown 正文供编辑器回填 |
-| POST | `/kb/api/agent/save` | Body 与 `/kb/api/admin/save` 完全相同（`kind: 'page'/'link'` 等）。前台串行写源文件 + 本地 commit（作者名为令牌归属管理员姓名）+ 构建并原子切换 `current` 后立即返回；`git pull --rebase` + `push` 由后台防抖任务在同一串行队列中自动完成。返回 `published: true, gitPushScheduled: true, gitPushed: false` 属正常异步状态，切勿重复保存 |
+| POST | `/kb/api/agent/save` | Body 与 `/kb/api/admin/save` 完全相同（`kind: 'page'/'link'` 等）。前台串行内先做写前基线校验（见下），再按拟写入文件字节比对：`noop: true` 表示内容未变化、不产生新 commit、不重建（若当前线上 release 落后 HEAD 会补齐构建）；有实质变化才写源文件 + 精确 `git add` commit（作者名为令牌归属管理员姓名）+ 构建并原子切换 `current` 后返回。返回 `published: true, gitPushScheduled: true, gitPushed: false` 属正常异步状态，Git 由后台自动推送，切勿重复保存或再手动 push 同一内容。基线分叉返回 **409 `base_diverged`**、拉取/工作区异常返回 **409 `worktree_dirty`/`repo_busy`/`base_sync_failed`**、fetch 失败返回 **503 `base_check_unavailable`**——这些响应均带 `savedToGit: false, gitCommitted: false`，表示本次零写入 |
 | POST | `/kb/api/agent/import` | 批量校验并登记目录下未收录的 `.md`/`.mdx`（Body `{ groupId 或 dir, partial?, dryRun? }`，`dryRun: true` 毫秒级只读预检）。详见下方「2C. 批量导入接口」 |
 
-另外：持有效编辑令牌也可像只读 token 一样通过 `Authorization: Bearer <令牌>` 读取线上 `.md` / `llms.txt` 等静态 GET 文件。管理员还可用 `GET /kb/api/admin/status` 查看最近一次发布模式（`lastPublish.buildMode` 为 `content-only` 或 `full`）、构建耗时和后台 Git 同步状态（`gitSync.state`：`idle/scheduled/running/ok/error`）。
+另外：持有效编辑令牌也可像只读 token 一样通过 `Authorization: Bearer <令牌>` 读取线上 `.md` / `llms.txt` 等静态 GET 文件。飞书管理员会话可调用 `GET /kb/api/admin/status` 查看：最近一次发布模式（`lastPublish.buildMode`、`lastPublish.gitCommitSha`）、后台 Git 同步状态（`gitSync.state`：`idle/scheduled/running/ok/error`），以及 **`gitRepo`**（实时计算的 `ahead`、`behind`（基于最近一次周期 fetch 的 `origin/main`）、`headSha`、`originSha`、`clean`、`dirtyTracked`、`reconcileError`、`backendRestartRecommended`）。`gitSyncState` 为内存状态（重启归零），但 `gitRepo.ahead/behind` 与持久化的 `gitReconcile`（`<dataDir>/git-reconcile-state.json`，记录 `lastFetchAt`/`lastReconcileAt`/`lastError`）在**服务重启后仍能直接反映分叉与上次失败原因**；`/admin` 页面对管理员每 20 秒轮询一次该接口，在出现分叉/同步异常/工作区脏改动时显示独立告警条。
 
 ### 安全约束
 
@@ -117,8 +123,8 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 - **执行语义**：
   - `dryRun: true`：只读预检，不写 catalog、不 commit、不构建，HTTP 200 返回 `imported`（本次可导入清单）与 `skipped`（逐文件 `reasons`）。该预检有独立限速桶（120 次/10 分钟）。
   - 正式调用：在服务端 `enqueueSave` 串行队列内执行（与网页保存、后台 Git `pull --rebase`/`push` 严格串行）。默认整批事务：只要有一个候选文件不合规（slug/双文件/跨组冲突/Venus 元信息、主题重复或已合并格式错误等），直接返回 **HTTP 400 且 catalog 零写入、不触发构建**，并附 `skipped` 明细。基线已有非导入可修复漂移（如已登记页缺源文件）同样拒绝。
-  - 正式导入通过后：不改动原 `.md`/`.mdx` 字节，仅写 `catalog.json` 与派生文件 → 本地 `git add -- portal docs` + 白名单检查后 commit → 构建（全部 `.md` 且已有 demo/API 产物走 `content-only` 快路径，含 `.mdx` 走完整流水线；限速 10 次/10 分钟）→ 成功后原子切换 `current` release 并调度后台 Git 推送，返回 `published: true, gitPushScheduled: true, gitPushed: false`。若目录无新文件（`noop: true`）则不构建直接返回 200。
-- **运维同步 Git 到服务器后**：若线上代码更新需 `git pull`，仍遵守第 5 节运维纪律（先停服务或确认 `gitSync.running === false` 且无保存/导入进行中，拉取后执行 `publish-release.mjs` 并重启 `rill-dev-kb.service`）。
+  - 正式导入执行前先经过与 `save` 相同的写前基线校验（`dryRun: true` 只读预检不做网络校验）；通过后不改动原 `.md`/`.mdx` 字节，仅写 `catalog.json` 与派生文件 → 本地精确 `git add -A`（仅本次 catalog、派生文件与本次导入的源文件路径）+ 白名单检查后 commit → 构建（全部 `.md` 且已有 demo/API 产物走 `content-only` 快路径，含 `.mdx` 走完整流水线；限速 10 次/10 分钟）→ 成功后原子切换 `current` release 并调度后台 Git 推送，返回 `published: true, gitPushScheduled: true, gitPushed: false`。若目录无新文件（`noop: true`）则不构建直接返回 200。
+- **运维同步 Git 到服务器后**：若线上代码更新需手工 `git pull`，遵守第 4 节运维纪律（标准顺序为停服 → 确认无残留 git 进程与锁 → 拉取/rebase → `publish-release.mjs` → 启动 `rill-dev-kb.service`；完整可复制命令块见下文「运维手工强制同步」）。
 
 ## 2D. 市场分析板块访问与编辑授权（显式 `open_id` 白名单）
 
@@ -214,14 +220,53 @@ sudo -u rill-kb env KB_RELEASES_DIR=/opt/rill-dev-kb/releases KB_CURRENT_LINK=/o
   /opt/rill-dev-kb/runtime/bin/node /opt/rill-dev-kb/repo/scripts/publish-release.mjs --rollback-to initial
 ```
 
-把外部（Agent 直接 push 到 GitHub `main`）的更新同步到线上：
+#### 外部 Git push 到 GitHub `main` 的自动同步（默认无需人工干预）
+
+服务内置统一 reconcile（全部在 `enqueueSave` 串行队列内执行，绝不与网页/令牌保存、导入并发）：
+
+- **4 秒防抖**：网页/令牌保存、附件上传产生本地 commit 后，4 秒防抖触发一次 reconcile 尽快 push；连续失败快速退避重试最多 3 次。
+- **周期 reconcile**（`KB_GIT_RECONCILE_INTERVAL_MS`，默认 `45000` 毫秒，`0` 关闭周期任务但保留防抖）：每周期在锁内 `git fetch` → 若本地落后且无未推提交则 `git pull --ff-only`，若既有本地未推提交又落后则 `git pull --rebase`（冲突时自动 `git rebase --abort` 保留本地提交与工作区）→ 本地有未推提交则 `git push origin main` → 若对齐后 `HEAD` 与 `lastPublish.gitCommitSha` 不一致，自动调用双视图构建并原子切换 `current`。
+- 因此 Agent 直接 push 到 GitHub `main` 后，**网页通常在 1 分钟内（拉取间隔 + 构建耗时）自动更新，无需再调令牌 `save` 或手工 SSH**。若 pull 的 diff 触及 `server/` 或 `package*.json`，静态网页会自动发布，同时 `gitRepo.backendRestartRecommended` 置为 `true` 并在 `/admin` 提示管理员择时重启后端加载新代码。
+- 后台 Git 操作超时或 systemd 强杀若留下 `.git/index.lock` / 未完成 `rebase-merge`，reconcile 检测到后**不会强删锁或 reset**，会置 `error` 并在 `gitRepo.reconcileError` 与 `/admin` 红条中提示人工处理。`runChild` 超时会杀整个子进程组（POSIX），尽量避免孤儿 `ssh` 残留。
+
+#### 运维手工强制同步（SSH 可直接复制的短停服标准流程）
+
+纯 SSH 运维通常拿不到飞书会话（`/api/admin/status` 要求飞书管理员 Cookie + CSRF，Bearer 令牌返回 401），因此**不要在运行中的服务上凭猜测手工跑 `git pull`**；统一走下面的停服流程（停服期间前台保存队列和后台 reconcile 全部冻结，无需查询 `gitSync.running`）。停服窗口包含拉取与双视图 `publish-release.mjs` 构建（通常数十秒），`current` 切换本身是原子的；顺序固定为 **停服 → 检查残留进程/锁 → 拉取 → `publish-release.mjs` → 启动**，不要先启动服务再发布。
+
+第 1 步：**先在不停服状态下跑上线预检**（`--strict` 会验证 GitHub `ls-remote` 可达、Git 工作区干净无锁、飞书 `tenant_access_token` 可用；任何一项失败都不会停服、线上零影响）：
 
 ```bash
 cd /opt/rill-dev-kb/repo
 sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
   GIT_SSH_COMMAND='ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts -o StrictHostKeyChecking=accept-new' \
   PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  /opt/rill-dev-kb/runtime/bin/node scripts/precheck-deploy.mjs --env-file /etc/rill-dev-kb.env --strict
+```
+
+第 2 步：停服、确认无残留 git 子进程与残留锁，再同步与发布：
+
+```bash
+cd /opt/rill-dev-kb/repo
+sudo systemctl stop rill-dev-kb
+
+# 必须确认没有任何残留的 git / rebase 子进程输出
+ps -eo pid,user,args | grep -E '[g]it (pull|push|rebase|fetch|commit|merge)' || true
+# 检查是否遗留 rebase / index.lock（unit 默认 KillMode=control-group 会停整组进程，但强杀 git 可能留下锁文件）
+sudo -u rill-kb ls -ld .git/rebase-merge .git/rebase-apply .git/index.lock 2>/dev/null || true
+# 仅当上面确认无任何存活 git 进程后，残留的 .git/index.lock 才可删除（把命令里的路径核对无误再执行）：
+# sudo -u rill-kb rm -f /opt/rill-dev-kb/repo/.git/index.lock
+# 若存在 .git/rebase-merge 或 .git/rebase-apply，以 rill-kb 身份执行 git rebase --abort 清理半成品 rebase：
+# sudo -u rill-kb env HOME=/var/lib/rill-dev-kb git -C /opt/rill-dev-kb/repo rebase --abort
+
+# 先给当前服务器 HEAD 打备份分支（保留任何本地网页提交，绝不丢弃）
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
+  git branch backup/ops-sync-$(date +%Y%m%d%H%M%S)
+
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
+  GIT_SSH_COMMAND='ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts -o StrictHostKeyChecking=accept-new' \
+  PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
   git pull --rebase origin main
+# 若冲突：git 会自动进入冲突态，可手工解决后继续，或执行 git rebase --abort 回到本次 pull 前状态；绝不 git reset --hard
 
 sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
   PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
@@ -231,22 +276,85 @@ sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
   KB_BASE_PATH=/kb \
   KB_NODE_BIN=/opt/rill-dev-kb/runtime/bin/node \
   /opt/rill-dev-kb/runtime/bin/node scripts/publish-release.mjs
+
+sudo systemctl start rill-dev-kb
+sleep 3
+curl -s http://127.0.0.1:18120/api/health; echo
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  /opt/rill-dev-kb/runtime/bin/node scripts/portal.mjs check
+# 确认远端闭环与本地 HEAD 一致（若本地领先于 GitHub，服务会在数秒内自动 push；也可确认无保存后补一次普通 git push origin main）
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb GIT_SSH_COMMAND='ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts' \
+  bash -c 'git rev-parse HEAD && git ls-remote origin refs/heads/main'
 ```
 
-> 服务内置后台 Git 防抖推送（默认 4 秒防抖），通常无需手工 push。若需**运维手工**在服务器上执行 git 变更命令，请先确认管理接口 `/api/admin/status` 的 `gitSync.running === false` 且无保存进行中（必要时临时 `systemctl stop rill-dev-kb` 操作完再启动），避免手工 git 与后台推送同时操作 `.git` 索引锁。若后台同步因冲突失败，会在 `/api/admin/status` 的 `gitSync.state` 显示 `error` 并自动退避重试（最多 3 次）；冲突时服务内部已执行 `git rebase --abort` 保持工作区可继续提交，不要 `git reset --hard` 丢弃管理员的网页修改。
+> 若后台 reconcile 正在因 rebase 冲突进入 `error`：冲突时服务内部已执行 `git rebase --abort` 保持工作区可继续提交，并保留本地提交；周期任务仍会继续尝试收敛（或远端有推进后自动恢复），**不要 `git reset --hard` 丢弃管理员的网页修改**。
 
-代码版本升级（仓库代码变更，非内容修改）：
+#### 分叉已发生时的标准合并 SOP（保留网页修改，严禁 `reset --hard`）
+
+适用于服务器本地 `main` 与 GitHub `origin/main` 已经双向分叉（`gitRepo.ahead > 0` 且 `gitRepo.behind > 0`）的情况。在 `systemctl stop rill-dev-kb` 并确认无残留 git 进程、清理残留锁之后执行（全程以 `rill-kb` 身份操作 `.git`）：
 
 ```bash
 cd /opt/rill-dev-kb/repo
+KB_GIT_SSH="ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts -o StrictHostKeyChecking=accept-new"
+
+# 1) 备份当前分支引用（即使后续 rebase 出错也能找回每一个本地提交 SHA）
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb git branch backup/before-reconcile-$(date +%Y%m%d%H%M%S) main
+
+# 2) fetch 并看清两边各自独有的提交（只读，不改工作区）
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb GIT_SSH_COMMAND="$KB_GIT_SSH" PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  git fetch origin main
+echo '--- 服务器本地独有提交（origin/main..main）---'
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb git log --oneline origin/main..main
+echo '--- GitHub 领先服务器的提交（main..origin/main）---'
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb git log --oneline main..origin/main
+
+# 3) 把本地独有提交 rebase 到最新 origin/main 上
+# 注意：内容完全等价的补丁可能被 git 按 patch-id 自动跳过，但这不是通用保证；有独有内容时以 rebase 结果为准。
+# 若遇冲突：编辑冲突文件 -> git add <冲突文件> -> git -c core.editor=true rebase --continue；
+# 若无把握或改错方向：git rebase --abort 可完整回到 rebase 前状态（备份分支也在）。绝不使用 git reset --hard。
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb GIT_SSH_COMMAND="$KB_GIT_SSH" PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  git -c core.editor=true rebase origin/main
+
+# 4) 目录一致性快检 + 闭环 Git 提交到 GitHub（普通 push 即可）
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  /opt/rill-dev-kb/runtime/bin/node scripts/portal.mjs check
+# git rebase origin/main 只重放不在远端上的本地提交，远端已有提交的 SHA 不变，rebase 成功后普通 push 通常就是快进推送：
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb GIT_SSH_COMMAND="$KB_GIT_SSH" PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  git push origin main
+# 若普通 push 报 non-fast-forward：说明 fetch 后又有别人推了新提交，回到第 2 步重新 fetch + rebase，绝不用裸 git push --force 覆盖他人。
+# 只有管理员明确决定改写远端历史且确认无人依赖旧 SHA 时，才考虑 --force-with-lease 做租约保护。
+```
+
+第 5) 步：按上面的 `publish-release.mjs` → `sudo systemctl start rill-dev-kb` → `curl http://127.0.0.1:18120/api/health` 重新构建发布并验证线上内容与 `origin/main` 对齐（`ahead=0, behind=0`）。若 `git log origin/main..main` 显示本地独有提交经对比确实全部是空提交/重复补丁（rebase 后被丢弃），rebase 本身就会把本地 `main` 归并到 `origin/main`，无需任何 reset。
+
+代码版本升级（仓库代码变更，非内容修改，统一走停服窗口避免新旧后端混跑）：
+
+```bash
+cd /opt/rill-dev-kb/repo
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  GIT_SSH_COMMAND='ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts' \
+  /opt/rill-dev-kb/runtime/bin/node scripts/precheck-deploy.mjs --env-file /etc/rill-dev-kb.env --strict
+
+sudo systemctl stop rill-dev-kb
+# 先确认本地无未推提交：下面命令无输出才可继续 git pull --ff-only；若有输出请按上方分叉 SOP 用 git pull --rebase 保留本地提交
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb git log --oneline origin/main..main
 sudo -u rill-kb env HOME=/var/lib/rill-dev-kb PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
   GIT_SSH_COMMAND='ssh -i /var/lib/rill-dev-kb/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=/var/lib/rill-dev-kb/.ssh/known_hosts' \
   git pull --ff-only origin main
 sudo -u rill-kb env HOME=/var/lib/rill-dev-kb NPM_CONFIG_CACHE=/var/lib/rill-dev-kb/.npm \
   PATH=/opt/rill-dev-kb/runtime/bin:/usr/local/bin:/usr/bin:/bin \
   /opt/rill-dev-kb/runtime/bin/npm ci --prefix /opt/rill-dev-kb/repo
-sudo systemctl restart rill-dev-kb
-# 代码里含前端/构建改动时，同步执行上面的 publish-release.mjs 构建发布一次
+sudo -u rill-kb env HOME=/var/lib/rill-dev-kb \
+  PATH=/opt/rill-dev-kb/runtime/bin:/usr/bin:/bin \
+  KB_REPO_DIR=/opt/rill-dev-kb/repo \
+  KB_RELEASES_DIR=/opt/rill-dev-kb/releases \
+  KB_CURRENT_LINK=/opt/rill-dev-kb/current \
+  KB_BASE_PATH=/kb \
+  KB_NODE_BIN=/opt/rill-dev-kb/runtime/bin/node \
+  /opt/rill-dev-kb/runtime/bin/node scripts/publish-release.mjs
+sudo systemctl start rill-dev-kb
+sleep 3
+curl -s http://127.0.0.1:18120/api/health; echo
 ```
 
 Caddy 配置变更安全流程（不影响试玩台和 Halo）：

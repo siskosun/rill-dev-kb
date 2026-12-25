@@ -255,6 +255,9 @@ export function loadKbConfig(env = process.env) {
     gitBranch: envStr(env, 'KB_GIT_BRANCH', 'main'),
     fastContentBuild: envBool(env, 'KB_FAST_CONTENT_BUILD', true),
     gitSyncDebounceMs: Number(envStr(env, 'KB_GIT_SYNC_DEBOUNCE_MS', '4000')),
+    saveBaseCheck: envBool(env, 'KB_SAVE_BASE_CHECK', true),
+    gitFetchTimeoutMs: Number(envStr(env, 'KB_GIT_FETCH_TIMEOUT_MS', '15000')),
+    gitReconcileIntervalMs: Number(envStr(env, 'KB_GIT_RECONCILE_INTERVAL_MS', '45000')),
     autoBuild: envBool(env, 'KB_AUTO_BUILD', true),
     keepReleases: Number(envStr(env, 'KB_KEEP_RELEASES', '5')),
     maxBodyBytes: Number(envStr(env, 'KB_MAX_BODY_BYTES', String(512 * 1024))),
@@ -306,6 +309,12 @@ export function validateKbConfig(cfg) {
   }
   if (!Number.isFinite(cfg.gitSyncDebounceMs) || cfg.gitSyncDebounceMs < 0 || cfg.gitSyncDebounceMs > 120000) {
     errors.push('KB_GIT_SYNC_DEBOUNCE_MS 非法（0～120000 毫秒）');
+  }
+  if (!Number.isFinite(cfg.gitFetchTimeoutMs) || cfg.gitFetchTimeoutMs < 1000 || cfg.gitFetchTimeoutMs > 120000) {
+    errors.push('KB_GIT_FETCH_TIMEOUT_MS 非法（1000～120000 毫秒）');
+  }
+  if (!Number.isFinite(cfg.gitReconcileIntervalMs) || cfg.gitReconcileIntervalMs < 0 || cfg.gitReconcileIntervalMs > 600000) {
+    errors.push('KB_GIT_RECONCILE_INTERVAL_MS 非法（0～600000 毫秒，0 表示关闭周期同步）');
   }
   for (const [key, label] of [['marketAccessOpenIds', 'KB_MARKET_ACCESS_OPEN_IDS'], ['marketEditOpenIds', 'KB_MARKET_EDIT_OPEN_IDS']]) {
     if (cfg[key] === undefined) continue;

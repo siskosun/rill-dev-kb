@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { buildDualVariantArtifacts, isReleaseDirValid } from './release-variants.mjs';
+import { runDeployPrecheck } from './precheck-deploy.mjs';
 
 function normalizeBasePath(raw) {
   const trimmed = String(raw ?? '/kb').trim().replace(/^\/+|\/+$/g, '');
@@ -104,6 +105,17 @@ if (args.includes('--rollback-latest')) {
   switchSymlinkAtomic(path.join(releasesDir, prev));
   console.log(`[publish-release] 已回滚到上一版本: ${prev}`);
   process.exit(0);
+}
+
+if (!args.includes('--skip-precheck') && process.env.KB_PUBLISH_SKIP_PRECHECK !== '1') {
+  const pre = await runDeployPrecheck({ env: process.env, skipRemoteCheck: true });
+  for (const c of pre.checks) {
+    if (!c.skipped && !c.ok) console.error(`[publish-release] 发布前预检未通过（${c.name}）：${c.detail}`);
+  }
+  if (!pre.ok) {
+    throw new Error('发布前预检未通过，已中止构建与切换（current 未改动）；确认风险后可显式加 --skip-precheck 跳过');
+  }
+  console.log('[publish-release] 发布前预检通过');
 }
 
 const execNode = (args, env, timeoutMs) =>
