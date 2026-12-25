@@ -235,12 +235,8 @@ export function loadKbConfig(env = process.env) {
     authSessionSecret: envStr(env, 'AUTH_SESSION_SECRET'),
     authSessionTtlSeconds,
     adminFeishuIds: envList(env, 'ADMIN_FEISHU_IDS', []),
-    marketDepartmentSegments: envStr(env, 'KB_MARKET_DEPARTMENT_PATH', '游戏研发部/用户增长团队')
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean),
-    marketAccessCacheMs: Number(envStr(env, 'KB_MARKET_ACCESS_CACHE_MS', '300000')),
-    marketAccessErrorCacheMs: Number(envStr(env, 'KB_MARKET_ACCESS_ERROR_CACHE_MS', '15000')),
+    marketAccessOpenIds: envList(env, 'KB_MARKET_ACCESS_OPEN_IDS', []),
+    marketEditOpenIds: envList(env, 'KB_MARKET_EDIT_OPEN_IDS', []),
     requirePrivateIp: envBool(env, 'REQUIRE_PRIVATE_IP', true),
     allowedCidrs: envList(env, 'ALLOWED_CIDRS', []),
     pcIps: envList(env, 'PC_IPS', []),
@@ -311,14 +307,11 @@ export function validateKbConfig(cfg) {
   if (!Number.isFinite(cfg.gitSyncDebounceMs) || cfg.gitSyncDebounceMs < 0 || cfg.gitSyncDebounceMs > 120000) {
     errors.push('KB_GIT_SYNC_DEBOUNCE_MS 非法（0～120000 毫秒）');
   }
-  if (
-    cfg.marketDepartmentSegments !== undefined &&
-    (!Array.isArray(cfg.marketDepartmentSegments) || cfg.marketDepartmentSegments.length === 0 || cfg.marketDepartmentSegments.length > 8)
-  ) {
-    errors.push('KB_MARKET_DEPARTMENT_PATH 非法（须用 / 分隔部门层级，1-8 段）');
-  }
-  if (cfg.marketAccessCacheMs !== undefined && (!Number.isFinite(cfg.marketAccessCacheMs) || cfg.marketAccessCacheMs <= 0 || cfg.marketAccessCacheMs > 3_600_000)) {
-    errors.push('KB_MARKET_ACCESS_CACHE_MS 非法（应在 0～3600000 毫秒）');
+  for (const [key, label] of [['marketAccessOpenIds', 'KB_MARKET_ACCESS_OPEN_IDS'], ['marketEditOpenIds', 'KB_MARKET_EDIT_OPEN_IDS']]) {
+    if (cfg[key] === undefined) continue;
+    if (!Array.isArray(cfg[key]) || cfg[key].some((id) => typeof id !== 'string' || !/^ou_[A-Za-z0-9_-]+$/.test(id))) {
+      errors.push(`${label} 格式非法（应为逗号分隔的飞书 open_id，均以 ou_ 开头）`);
+    }
   }
   if (errors.length) throw new Error('知识库服务配置无效：' + errors.join('；'));
 }

@@ -24,11 +24,10 @@ function escapeHtmlText(raw) {
   return String(raw || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-function buildMarketForbiddenHtml({ reason, teamLabel, homeHref }) {
+function buildMarketForbiddenHtml({ reason, homeHref }) {
   const safeReason = escapeHtmlText(reason || '当前账号无访问权限');
-  const safeTeam = escapeHtmlText(teamLabel);
   const safeHome = escapeHtmlText(homeHref || '/');
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>无权访问 · 市场分析</title><style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f8fb;color:#1f2937;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;box-sizing:border-box}.card{max-width:520px;width:100%;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:28px 32px;box-sizing:border-box;box-shadow:0 6px 24px rgba(15,23,42,.06)}h1{margin:0 0 14px;font-size:1.25rem}.code{color:#dc2626;font-weight:700;font-size:.85rem;margin-bottom:8px}p{margin:10px 0;line-height:1.7;color:#4b5563;font-size:.94rem}.team{color:#111827;font-weight:600}a.btn{display:inline-block;margin-top:18px;padding:8px 16px;border-radius:8px;background:#111827;color:#fff;text-decoration:none;font-size:.9rem}</style></head><body><main class="card"><div class="code">403 · 无访问权限</div><h1>市场分析板块</h1><p>本板块仅限飞书组织架构「<span class="team">${safeTeam}</span>」成员访问。</p><p>${safeReason}</p><p>如刚完成部门调整，组织架构同步与缓存可能需要几分钟生效；如确认属于该团队仍无法访问，请联系飞书应用管理员检查通讯录权限与数据范围。</p><a class="btn" href="${safeHome}">返回知识库首页</a></main></body></html>`;
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>无权访问 · 市场分析</title><style>body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f6f8fb;color:#1f2937;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;box-sizing:border-box}.card{max-width:520px;width:100%;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:28px 32px;box-sizing:border-box;box-shadow:0 6px 24px rgba(15,23,42,.06)}h1{margin:0 0 14px;font-size:1.25rem}.code{color:#dc2626;font-weight:700;font-size:.85rem;margin-bottom:8px}p{margin:10px 0;line-height:1.7;color:#4b5563;font-size:.94rem}.team{color:#111827;font-weight:600}a.btn{display:inline-block;margin-top:18px;padding:8px 16px;border-radius:8px;background:#111827;color:#fff;text-decoration:none;font-size:.9rem}</style></head><body><main class="card"><div class="code">403 · 无访问权限</div><h1>市场分析板块</h1><p>本板块仅对<span class="team">指定授权飞书成员</span>开放（白名单授权制）。</p><p>${safeReason}</p><p>如需开通访问权限或编辑权限，请联系知识库负责人调整服务器环境文件中的授权名单。</p><a class="btn" href="${safeHome}">返回知识库首页</a></main></body></html>`;
 }
 
 const CSP_VALUE = [
@@ -593,11 +592,14 @@ export function createKbServer(options) {
     return false;
   }
 
-  async function requireMarketPermission(openId) {
+  async function requireMarketEditPermission(openId) {
     if (config.authMode !== 'feishu') return;
     const mk = await marketAccess.check(openId || '');
-    if (!mk.allowed) {
-      throw Object.assign(new Error(mk.reason || '无市场分析板块访问权限'), { statusCode: 403 });
+    if (!mk.canEdit) {
+      const msg = mk.allowed
+        ? '你仅有市场分析板块的访问权限，没有编辑权限'
+        : (mk.reason || '无市场分析板块访问权限');
+      throw Object.assign(new Error(msg), { statusCode: 403 });
     }
   }
 
@@ -609,7 +611,7 @@ export function createKbServer(options) {
       slug: payload?.slug ? String(payload.slug) : '',
       newGroupDir: payload?.newGroup && typeof payload.newGroup.dir === 'string' ? payload.newGroup.dir : '',
     })) {
-      await requireMarketPermission(openId);
+      await requireMarketEditPermission(openId);
     }
   }
 
@@ -819,10 +821,11 @@ export function createKbServer(options) {
       const catNow = loadCatalog(config.repoDir);
       if (catalogTouchesMarket(catNow, { groupId, dir })) {
         const mk = await marketAccess.check(session?.openId || '');
-        if (!mk.allowed) {
+        if (!mk.canEdit) {
+          const msg = mk.allowed ? '你仅有市场分析板块的访问权限，没有导入/编辑权限' : mk.reason;
           return {
             httpStatus: 403,
-            body: { ok: false, error: mk.reason, imported: [], skipped: [], published: false, gitCommitted: false },
+            body: { ok: false, error: msg, imported: [], skipped: [], published: false, gitCommitted: false },
           };
         }
       }
@@ -1117,9 +1120,9 @@ export function createKbServer(options) {
           canAccessPc: client.canWrite,
           marketAccess: {
             allowed: mkInfo.allowed,
+            canEdit: mkInfo.canEdit === true,
             code: mkInfo.code,
             reason: mkInfo.reason,
-            requiredTeam: marketAccess.requiredTeamLabel,
           },
           csrfToken: session ? session.csrfToken : '',
           expiresAt: session ? session.expiresAt : null,
@@ -1164,7 +1167,10 @@ export function createKbServer(options) {
               groupId: String(url.searchParams.get('group') || ''),
               slug: String(url.searchParams.get('slug') || ''),
             })) {
-              await requireMarketPermission(actor.openId || '');
+              const mkAgent = await marketAccess.check(actor.openId || '');
+              if (!mkAgent.allowed) {
+                throw Object.assign(new Error(mkAgent.reason || '无市场分析板块访问权限'), { statusCode: 403 });
+              }
             }
             const data = readPageForEditor(
               String(url.searchParams.get('group') || ''),
@@ -1295,7 +1301,7 @@ export function createKbServer(options) {
             return;
           }
           const mkInfo = await marketAccess.check(session?.openId || '');
-          sendJson(res, 200, { ok: true, catalog: filterCatalogForMarketVisibility(loadCatalog(config.repoDir), mkInfo.allowed) });
+          sendJson(res, 200, { ok: true, catalog: filterCatalogForMarketVisibility(loadCatalog(config.repoDir), mkInfo.canEdit === true) });
           return;
         }
 
@@ -1314,7 +1320,7 @@ export function createKbServer(options) {
               groupId: String(url.searchParams.get('group') || ''),
               slug: String(url.searchParams.get('slug') || ''),
             })) {
-              await requireMarketPermission(session?.openId || '');
+              await requireMarketEditPermission(session?.openId || '');
             }
             const data = readPageForEditor(
               String(url.searchParams.get('group') || ''),
@@ -1585,7 +1591,6 @@ export function createKbServer(options) {
           res.setHeader('Cache-Control', 'private, no-store');
           res.end(buildMarketForbiddenHtml({
             reason: mkCheck.reason,
-            teamLabel: marketAccess.requiredTeamLabel,
             homeHref: `${base || ''}/`,
           }));
         }

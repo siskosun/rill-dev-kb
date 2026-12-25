@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 61 个单元测试（组件、门户/侧边栏树/导入、市场部门权限矩阵与双视图隔离、飞书鉴权/CSRF/会话/Git 推送）
+npm test                 # 61 个单元测试（组件、门户/侧边栏树/导入、市场白名单权限矩阵与双视图隔离、飞书鉴权/CSRF/会话/Git 推送）
 npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含无市场公开变体零泄漏断言与搜索隔离）
 ```
 
@@ -60,16 +60,20 @@ npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含�
 - **运维红线**：**不要在运行中的服务器 `/opt/rill-dev-kb/repo` 手工执行写模式 `portal.mjs import`**（会绕过服务串行队列、构建切换与后台 Git 推送）；线上批量登记一律走上述 HTTP 接口。
 - `verify` 共 **10 个阶段**：Skills 全目录校验 → portal 一致性校验 → 模板 `tsc`+Vite 构建校验 → 全仓 `tsc` → 单元测试 → 根构建+产物断言+搜索回归 → `/kb/` 子路径构建+产物断言+搜索回归 → 公开无市场变体 `/kb/` 构建+零泄漏断言+无市场搜索隔离测试 → 恢复干净根产物 `doc_build` → 清理子路径与公开变体产物目录。
 
-### 市场分析板块的网页可见权限（仅「游戏研发部-用户增长团队」）
+### 市场分析板块的网页访问与编辑权限（显式飞书白名单）
 
-市场分析（`/market/...`）在网页端实行**严格的飞书组织架构准入**：只有飞书所属部门祖先链中存在连续两级 `游戏研发部` → `用户增长团队`（含其下属子部门成员）的登录飞书用户才能访问；**即使知识库管理员（`ADMIN_FEISHU_IDS`）不在该部门，也一样不能访问市场网页或编辑市场内容**。
+市场分析（`/market/...`）在网页端采用**显式飞书 `open_id` 白名单授权**（不查部门、无需飞书额外权限）。授权名单只存服务器 `/etc/rill-dev-kb.env`，不写进公开 Git 仓库。当前线上策略（对应环境变量名单）：
+
+- **编辑 + 访问（`KB_MARKET_EDIT_OPEN_IDS`）**：陈炯璇、董克敌。两者都可以阅读市场全部页面，并在满足原有飞书管理员/内网/PC 规则的前提下编辑、保存、导入市场内容。
+- **仅访问（阅读，不含编辑）（`KB_MARKET_ACCESS_OPEN_IDS`）**：孙志超、张肖依、马松枝。可读市场全部网页、`.md`、`data-interfaces.json` 以及完整版侧边栏/主页/搜索/`llms`，但**不能**在市场保存、编辑、导入页面或搬走市场页面（即使孙志超本身是全站管理员，市场板块也保持只读）。`KB_MARKET_EDIT_OPEN_IDS` 中的成员自动包含在访问名单内。
+- **名单外的人一律不可访问市场板块**：不在两个名单中的飞书用户（即使 `ADMIN_FEISHU_IDS` 里的其它管理员）访问 `/market/*` 一律 403，`/api/auth/session` 返回 `marketAccess.allowed=false`。
 
 - **双构建产物隔离（不是仅隐藏菜单）**：每次发布（`publish-release.mjs` 或服务端保存/导入）会构建两份独立静态站并放在 `releases/<stamp>/` 下：`market/` 为完整版（含市场路由、侧边栏、主页卡片、搜索索引、JS bundle、`llms*.txt`），`public/` 为无市场公开版（路由、sitemap、侧边栏、主页、JS bundle、搜索索引 JSON、`llms*.txt` 全部物理不含市场页面内容，构建断言 `check-build.mjs` 会对所有 HTML/MD/TXT/JSON/JS 扫描市场正文与目录哨兵确保零泄漏）。
-- **请求分流**：服务端 `kb-server.mjs` 按请求者的部门判定结果选择目录视图——无权限用户请求任何非市场静态文件都从 `public/` 读取（侧边栏/主页/搜索看不到市场板块）；请求 `/market/*` 页面、`.md`、JSON 一律 403（HTML 请求返回干净的 403 说明页，不套用含市场链接的模板）。
-- **令牌与后台接口同步收紧**：通用只读 `KB_AGENT_API_TOKEN` 和 Agent 编辑令牌的 Bearer 头**不能**直接读取 `/market/*` 静态文件（必须飞书用户本人 session）；Agent 令牌调 `/api/agent/page|save|import` 涉及市场分组时，校验**令牌归属管理员 `open_id`** 的部门；`/api/admin/page|save|import` 同样校验当前管理员本人的部门（跨组「搬走」市场 slug 也会拦截）；`/api/admin/portal` 对非成员过滤市场分组。
-- **判定与缓存**：`server/market-access.mjs` 通过 `tenant_access_token` 调飞书 `contact/v3/users/:id`（取 `department_ids`）与 `contact/v3/departments/:id`（取 `name` 与 `parent_department_id` 逐级上溯）判定；按用户缓存 5 分钟（失败缓存 15 秒）+ 并发请求合并去重。**任何字段缺失（如未开通权限返回里没有 `department_ids`）或接口报错一律 fail-closed 拒绝访问**，并在 403 页给出区分「不在该部门」与「权限未配置完成」的明确原因。
+- **请求分流**：服务端 `kb-server.mjs` 按请求者的 `open_id` 是否在访问名单内选择视图——无访问权用户请求非市场静态文件都从 `public/` 读取（侧边栏/主页/搜索看不到市场板块）；请求 `/market/*` 页面、`.md`、JSON 一律 403（HTML 请求返回干净的 403 说明页）。
+- **令牌与后台接口同步收紧**：通用只读 `KB_AGENT_API_TOKEN` 和 Agent 令牌的 Bearer 头**不能**直接读取 `/market/*` 静态文件（必须飞书用户本人 session）；`/api/agent/page` 按令牌归属人的访问权校验，`/api/agent/save|import` 与 `/api/admin/page|save|import` 按操作者/归属人的**编辑权**校验（跨组「搬走」市场 slug 也会拦截）；`/api/admin/portal` 只对拥有市场编辑权的用户输出市场分组（仅访问用户不在编辑器列表看到它们）。
+- **配置生效方式**：白名单在服务启动时从环境变量读入内存（`O(1)` 集合查询，运行时零飞书 API 调用），修改 `/etc/rill-dev-kb.env` 的 `KB_MARKET_EDIT_OPEN_IDS` / `KB_MARKET_ACCESS_OPEN_IDS` 后执行 `systemctl restart rill-dev-kb` 生效（会话持久化，重启不掉登录态）；配置格式非 `ou_` 开头会拒绝启动并报配置错误。
 - **公开 GitHub 边界不变**：网页可见权限只保护线上网页与 HTTP 接口；`siskosun/rill-dev-kb` 是公开仓库，`docs/v1/market/` 源文件与 Git 历史在 GitHub 上仍公开可读。内部敏感经营数值、密钥不要写进市场正文或附件，应通过受控数据接口/内网平台获取。
-- 飞书应用需开通的权限与运维配置见 `deploy/online-server.md`「市场分析板块部门权限」一节。
+- 详细名单运维说明见 `deploy/online-server.md`「市场分析板块访问与编辑授权」一节。
 
 构建固定 `RSPRESS_PERSISTENT_CACHE=false`（Rspress 默认持久缓存的 `cacheDigest` 不含 `base`，跨根/子路径复用会污染链接前缀）；`clean-generated` 原子移出旧目录再尽力删除以兼容删除保护沙箱；`check-build.mjs` 按 `sitemap.xml` 全路由校验 HTML+`.md`、精确 base 前缀、demo 资源与 TypeDoc 页面。
 
@@ -87,7 +91,7 @@ npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含�
 | `theme/portal-shared.ts` | 跨 Node 与浏览器的纯校验、catalog 更新、主页限量判定与分页纯函数 | 是 |
 | `theme/sidebar-tree.ts` | 按 `dir` 前缀推导侧边栏父子树、入口 link 与默认折叠规则（不写死 group id） | 是 |
 | `scripts/import-pages.ts` | 校验式批量导入核心（CLI 与服务端 HTTP 共用，原子提交/回滚，零 git 操作） | 是 |
-| `server/market-access.mjs` | 市场板块飞书部门链准入判定（部门 ID 上溯、TTL 缓存与并发合并、字段缺失 fail-closed） | 是 |
+| `server/market-access.mjs` | 市场板块显式 `open_id` 白名单判定（编辑+访问名单、仅访问名单、访问并集计算，纯内存零外呼） | 是 |
 | `scripts/release-variants.mjs` | 双视图构建与发布组装（`releases/<stamp>/market` 完整版 + `public` 无市场版） | 是 |
 | `theme/token-search.ts`、`theme/search-hooks.ts` | 中文搜索分词 AND 补丁与合并去重 | 是 |
 | `scripts/portal.mjs` / `portal-store.ts` | Agent/人共用 CLI 与 Node 源文件读写层 | 是 |
@@ -129,6 +133,6 @@ npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含�
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
 - `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，40 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接、市场分析顶层组四子目录嵌套与默认折叠及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
-- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，58 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书与通讯录部门接口 + 本地 bare Git 远端 + 真实 Chrome 与真实双视图构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、市场板块按部门隔离（团队内可见/团队外 403 且 public 视图零市场链接/通用 token 401）、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
+- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，58 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 OAuth + 本地 bare Git 远端 + 真实 Chrome 与真实双视图构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、市场板块白名单隔离（白名单内可见/名单外 403 且 public 视图零市场链接/通用 token 401）、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
 
 两套脚本都可用环境变量 `PLAYWRIGHT_CORE_PATH` 或本地临时安装的 `playwright-core` 驱动本机 Chrome/Edge（路径用 `CHROME_PATH` 覆盖）。截图 `*.png` 输出在 `verification/`（gitignore，可随时用脚本重新生成）。

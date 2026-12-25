@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 136628,
-        "kbPort": 61169,
-        "proxyPort": 61170
+        "pid": 132672,
+        "kbPort": 51394,
+        "proxyPort": 51395
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:61170/kb/"
+        "finalUrl": "http://127.0.0.1:51395/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:61170/auth/callback"
+        "redirectUri": "http://127.0.0.1:51395/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:61170/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:51395/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:61170/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:51395/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -125,7 +125,7 @@
       "pass": true,
       "detail": {
         "buildMode": "content-only",
-        "buildDurationMs": 12464
+        "buildDurationMs": 11668
       }
     },
     {
@@ -136,14 +136,14 @@
       "name": "本地提交已立即 commit 且无需等待远端 push 即可返回",
       "pass": true,
       "detail": {
-        "headAfter1": "11917d53"
+        "headAfter1": "966478c6"
       }
     },
     {
       "name": "后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐",
       "pass": true,
       "detail": {
-        "remoteHeadAfter1": "11917d53"
+        "remoteHeadAfter1": "966478c6"
       }
     },
     {
@@ -174,8 +174,8 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225074229-a0a5fd",
-          "20261225074245-54c371",
+          "20261225075957-06162a",
+          "20261225080013-f1779e",
           "initial"
         ]
       }
@@ -220,7 +220,7 @@
         "status": 200,
         "via": "agent-token",
         "buildMode": "content-only",
-        "buildDurationMs": 12188
+        "buildDurationMs": 11587
       }
     },
     {
@@ -263,14 +263,14 @@
       "pass": true
     },
     {
-      "name": "部门在「游戏研发部-用户增长团队」的管理员可正常访问市场分析页面",
+      "name": "在市场编辑+访问白名单中的管理员可正常访问市场分析页面",
       "pass": true,
       "detail": {
         "status": 200
       }
     },
     {
-      "name": "部门内成员可读取市场页面 Markdown",
+      "name": "市场白名单内成员可读取市场页面 Markdown",
       "pass": true,
       "detail": {
         "status": 200
@@ -304,7 +304,7 @@
       "pass": true
     },
     {
-      "name": "非「游戏研发部-用户增长团队」登录员工访问市场 HTML 返回 403",
+      "name": "不在市场白名单中的登录员工访问市场 HTML 返回 403",
       "pass": true,
       "detail": {
         "status": 403

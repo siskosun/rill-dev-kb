@@ -186,29 +186,6 @@ function startMockFeishu() {
       return send(200, { code: 0, data: user });
     }
 
-    // 模拟飞书通讯录：张三在「游戏研发部-用户增长团队」，李四在「游戏研发部-游戏运营部」（不在增长团队）
-    if (req.method === 'POST' && u.pathname === '/open-apis/auth/v3/tenant_access_token/internal') {
-      const b = await readBodyJson(req);
-      if (b.app_secret !== APP_SECRET) return send(401, { code: 10014, msg: 'app secret invalid' });
-      return send(200, { code: 0, tenant_access_token: 'tat_e2e_mock_token', expire: 7200 });
-    }
-    if (req.method === 'GET' && u.pathname.startsWith('/open-apis/contact/v3/users/')) {
-      const oid = decodeURIComponent(u.pathname.split('/').pop() || '');
-      if (oid === ADMIN_OPEN_ID) return send(200, { code: 0, data: { user: { open_id: oid, department_ids: ['od_e2e_growth'] } } });
-      if (oid === EMP_OPEN_ID) return send(200, { code: 0, data: { user: { open_id: oid, department_ids: ['od_e2e_other'] } } });
-      return send(400, { code: 40004, msg: 'no dept authority' });
-    }
-    if (req.method === 'GET' && u.pathname.startsWith('/open-apis/contact/v3/departments/')) {
-      const did = decodeURIComponent(u.pathname.split('/').pop() || '');
-      const depts = {
-        od_e2e_growth: { name: '用户增长团队', parent_department_id: 'od_e2e_rd', open_department_id: 'od_e2e_growth' },
-        od_e2e_rd: { name: '游戏研发部', parent_department_id: '0', open_department_id: 'od_e2e_rd' },
-        od_e2e_other: { name: '游戏运营部', parent_department_id: 'od_e2e_rd', open_department_id: 'od_e2e_other' },
-      };
-      if (depts[did]) return send(200, { code: 0, data: { department: depts[did] } });
-      return send(400, { code: 40015, msg: 'dept not exist' });
-    }
-
     send(404, { error: 'not found' });
   });
 
@@ -378,6 +355,8 @@ try {
     AUTH_SESSION_SECRET: 'e2e-live-session-secret-64-chars-0123456789abcdef0123456789abcd',
     AUTH_SESSION_TTL_SECONDS: '28800',
     ADMIN_FEISHU_IDS: `${ADMIN_OPEN_ID},ou_e2e_admin_wangwu`,
+    KB_MARKET_EDIT_OPEN_IDS: ADMIN_OPEN_ID,
+    KB_MARKET_ACCESS_OPEN_IDS: '',
     TRUSTED_PROXIES: '127.0.0.1',
     REQUIRE_PRIVATE_IP: '1',
     ALLOWED_CIDRS: '192.168.0.0/16,10.0.0.0/8',
@@ -478,7 +457,9 @@ try {
   const searchInput = adminPage.locator('input:visible').last();
   await searchInput.waitFor({ state: 'visible' });
   await searchInput.fill('GC抖动');
-  await adminPage.waitForTimeout(900);
+  await adminPage.waitForFunction(() => {
+    return [...document.querySelectorAll('li.rp-suggest-item a')].some((a) => (a.getAttribute('href') || '').includes('/guide/performance'));
+  }, { timeout: 20_000 });
   const modalHrefs = await adminPage.locator('li.rp-suggest-item').evaluateAll((lis) =>
     lis.map((li) => {
       const a = li.querySelector('a');
@@ -714,9 +695,9 @@ try {
     return { logoutStatus: r.status, afterAuthenticated: s2.authenticated };
   }, proxyOrigin);
   const adminMarketPage = await adminCtx.request.get(`${proxyOrigin}/kb/market/market-home`, { headers: { Accept: 'text/html' } });
-  assert(adminMarketPage.status() === 200 && (await adminMarketPage.text()).includes('市场分析入口'), '部门在「游戏研发部-用户增长团队」的管理员可正常访问市场分析页面', { status: adminMarketPage.status() });
+  assert(adminMarketPage.status() === 200 && (await adminMarketPage.text()).includes('市场分析入口'), '在市场编辑+访问白名单中的管理员可正常访问市场分析页面', { status: adminMarketPage.status() });
   const adminMarketMd = await adminCtx.request.get(`${proxyOrigin}/kb/market/market-home.md`);
-  assert(adminMarketMd.status() === 200, '部门内成员可读取市场页面 Markdown', { status: adminMarketMd.status() });
+  assert(adminMarketMd.status() === 200, '市场白名单内成员可读取市场页面 Markdown', { status: adminMarketMd.status() });
   assert(logoutResult.logoutStatus === 200 && logoutResult.afterAuthenticated === false, '网页端退出飞书登录后 Cookie 与服务端会话均失效', logoutResult);
   await adminCtx.close();
 
@@ -745,9 +726,9 @@ try {
   assert(empDirectSave.status === 403, '普通员工绕过前端直接调用保存 API 仍被后端 403 拒绝', { status: empDirectSave.status });
   assert(!runGit(repoDir, ['show', 'HEAD:portal/catalog.json']).includes('evil.example'), '越权请求未写入仓库 catalog');
 
-  // 普通员工李四在「游戏研发部-游戏运营部」（不在用户增长团队）→ 市场分析网页与 .md 均 403，首页无市场链接，旧只读 token 也不能读市场文件
+  // 普通员工李四不在市场授权白名单中 → 市场分析网页与 .md 均 403，首页无市场链接，旧只读 token 也不能读市场文件
   const empMarketPage = await empCtx.request.get(`${proxyOrigin}/kb/market/market-home`, { headers: { Accept: 'text/html' } });
-  assert(empMarketPage.status() === 403, '非「游戏研发部-用户增长团队」登录员工访问市场 HTML 返回 403', { status: empMarketPage.status() });
+  assert(empMarketPage.status() === 403, '不在市场白名单中的登录员工访问市场 HTML 返回 403', { status: empMarketPage.status() });
   const empMarketMd = await empCtx.request.get(`${proxyOrigin}/kb/market/market-home.md`);
   assert(empMarketMd.status() === 403 && !(await empMarketMd.text()).includes('游戏投放'), '非团队成员读取市场 .md 同样 403 且不返回正文', { status: empMarketMd.status() });
   const empHomeHtml = await (await empCtx.request.get(`${proxyOrigin}/kb/`)).text();
