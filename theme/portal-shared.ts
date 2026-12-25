@@ -147,8 +147,8 @@ export function upsertPageInCatalog(
 
   // Venus 稳定入口不能被跨分组移动或与其他分组共用 slug；市场分析为独立 market 顶层分组。
   const isVenusSlug = slug.startsWith('venus-');
-  if (isVenusSlug ? group.id !== 'venus' : group.id === 'venus') {
-    throw new Error('Venus 页必须使用 venus- 前缀且放在 Venus（venus）分组，市场内容请放入 market 分组');
+  if (isVenusSlug ? !isVenusGroup(group) : isVenusGroup(group)) {
+    throw new Error('Venus 页必须使用 venus- 前缀且放在 Venus 目录分组（venus 或其子目录组），市场内容请放入 market 分组');
   }
 
   // 同 slug 跨分组视为移动分组：先从其他分组移除该 slug
@@ -293,6 +293,10 @@ export function renderPortalIndexMdx(catalog: PortalCatalog): string {
   }
   lines.push('## API 参考', '', '<PortalApiSummary />', '');
   return lines.join('\n');
+}
+
+export function isVenusGroup(group: Pick<PortalGroup, 'id' | 'dir'>): boolean {
+  return group.id === 'venus' || group.dir === 'venus' || Boolean(group.dir && group.dir.startsWith('venus/'));
 }
 
 export function isMarketGroup(group: Pick<PortalGroup, 'id' | 'dir'>): boolean {

@@ -76,5 +76,5 @@ D30 为注册日后第 30 天，非 30 天内任一天。严格登录记录与�
 
 ## 相关主题
 
-- [游戏长期复玩与用户补给](/venus/venus-exp-game-longevity)
-- [游戏角色、跨游戏承接与第二习惯](/venus/venus-exp-game-role-transition)
+- [游戏长期复玩与用户补给](/venus/social/venus-exp-game-longevity)
+- [游戏角色、跨游戏承接与第二习惯](/venus/social/venus-exp-game-role-transition)

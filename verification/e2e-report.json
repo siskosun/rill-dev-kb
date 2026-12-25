@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-25T09:39:32.831Z",
+  "generatedAt": "2026-12-25T09:53:55.393Z",
   "nodeVersion": "v26.10.0",
-  "baseUrl": "http://127.0.0.1:4331",
+  "baseUrl": "http://127.0.0.1:4336",
   "checks": [
     {
       "name": "初始页面无 iframe（零 WebGL 上下文预占）",
@@ -19,29 +19,29 @@
       "name": "无头浏览器中压测运行帧率正常（SwiftShader 软渲染）",
       "pass": true,
       "detail": {
-        "fps": 45
+        "fps": 44
       }
     },
     {
       "name": "左侧无池模式持续大量实例化对象",
       "pass": true,
       "detail": {
-        "delta2s": 2040
+        "delta2s": 2009
       }
     },
     {
       "name": "右侧对象池稳态下大量真复用",
       "pass": true,
       "detail": {
-        "reuseDelta2s": 2025
+        "reuseDelta2s": 1996
       }
     },
     {
       "name": "右侧对象池累计新建进入平台期",
       "pass": true,
       "detail": {
-        "createDelta2s": 15,
-        "rightCreatedTotal": 1474
+        "createDelta2s": 13,
+        "rightCreatedTotal": 1473
       }
     },
     {
@@ -52,8 +52,8 @@
       "name": "压测按 R 重置后左侧累计分配数从数千级清零",
       "pass": true,
       "detail": {
-        "before": 3918,
-        "after": 271
+        "before": 3828,
+        "after": 335
       }
     },
     {
@@ -82,7 +82,7 @@
       "detail": {
         "createdTotal": 12,
         "reusedTotal": 2,
-        "activeCount": 8
+        "activeCount": 9
       }
     },
     {
@@ -113,10 +113,10 @@
           "/components/demos",
           "/guide/performance",
           "/api/classes/object-pool.ObjectPool",
-          "/venus/venus-exp-content-matching-first-play",
-          "/venus/venus-exp-new-tie-generation",
-          "/venus/venus-exp-game-role-transition",
-          "/venus/venus-exp-voice-room-game-migration",
+          "/venus/social/venus-exp-content-matching-first-play",
+          "/venus/social/venus-exp-new-tie-generation",
+          "/venus/social/venus-exp-game-role-transition",
+          "/venus/social/venus-exp-voice-room-game-migration",
           "/api/interfaces/object-pool.ObjectPoolOptions"
         ]
       }
@@ -130,10 +130,10 @@
           "/components/demos",
           "/guide/performance",
           "/api/classes/object-pool.ObjectPool",
-          "/venus/venus-exp-content-matching-first-play",
-          "/venus/venus-exp-new-tie-generation",
-          "/venus/venus-exp-game-role-transition",
-          "/venus/venus-exp-voice-room-game-migration",
+          "/venus/social/venus-exp-content-matching-first-play",
+          "/venus/social/venus-exp-new-tie-generation",
+          "/venus/social/venus-exp-game-role-transition",
+          "/venus/social/venus-exp-voice-room-game-migration",
           "/api/interfaces/object-pool.ObjectPoolOptions"
         ]
       }

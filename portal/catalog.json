@@ -284,12 +284,21 @@
           "summary": "从需求契约到注册表与验收用例的技能系统设计 Skill：对象模型、结算管线、字段字典与校验脚本。",
           "createdAt": "2026-12-25T05:51:55.815Z",
           "updatedAt": "2026-12-25T05:51:55.815Z"
-        },
+        }
+      ]
+    },
+    {
+      "id": "venus-social",
+      "title": "玩吧社交研究",
+      "icon": "💬",
+      "dir": "venus/social",
+      "showOnHome": false,
+      "items": [
         {
           "type": "page",
           "slug": "venus-exp-content-matching-first-play",
-          "file": "venus/venus-exp-content-matching-first-play.md",
-          "route": "/venus/venus-exp-content-matching-first-play",
+          "file": "venus/social/venus-exp-content-matching-first-play.md",
+          "route": "/venus/social/venus-exp-content-matching-first-play",
           "title": "内容、首局参与与匹配摩擦",
           "emoji": "🎮",
           "summary": "首局转化、匹配摩擦与内容供给的历史反证；设计先隔离曝光、真实开局及后续复玩。",
@@ -299,8 +308,8 @@
         {
           "type": "page",
           "slug": "venus-exp-matching-density",
-          "file": "venus/venus-exp-matching-density.md",
-          "route": "/venus/venus-exp-matching-density",
+          "file": "venus/social/venus-exp-matching-density.md",
+          "route": "/venus/social/venus-exp-matching-density",
           "title": "匹配密度与流失",
           "emoji": "🎮",
           "summary": "匹配密度、候场等待、网络反馈机制的历史观察与验证边界。",
@@ -310,8 +319,8 @@
         {
           "type": "page",
           "slug": "venus-exp-game-longevity",
-          "file": "venus/venus-exp-game-longevity.md",
-          "route": "/venus/venus-exp-game-longevity",
+          "file": "venus/social/venus-exp-game-longevity.md",
+          "route": "/venus/social/venus-exp-game-longevity",
           "title": "游戏长期复玩与用户补给",
           "emoji": "🎮",
           "summary": "成熟游戏的复玩率、参与规模、历史参与及供给寿命的区别。",
@@ -321,8 +330,8 @@
         {
           "type": "page",
           "slug": "venus-exp-turtle-soup-replay",
-          "file": "venus/venus-exp-turtle-soup-replay.md",
-          "route": "/venus/venus-exp-turtle-soup-replay",
+          "file": "venus/social/venus-exp-turtle-soup-replay.md",
+          "route": "/venus/social/venus-exp-turtle-soup-replay",
           "title": "海龟汤：内容型休闲游戏的复玩",
           "emoji": "🎮",
           "summary": "海龟汤注册候选队列的重玩、跨游戏参与和关系延续。",
@@ -332,8 +341,8 @@
         {
           "type": "page",
           "slug": "venus-exp-uno-participation",
-          "file": "venus/venus-exp-uno-participation.md",
-          "route": "/venus/venus-exp-uno-participation",
+          "file": "venus/social/venus-exp-uno-participation.md",
+          "route": "/venus/social/venus-exp-uno-participation",
           "title": "UNO：跨年队列与参与深度",
           "emoji": "🎮",
           "summary": "UNO 单日、深度参与与事前游戏史构成变化的历史证据。",
@@ -343,8 +352,8 @@
         {
           "type": "page",
           "slug": "venus-exp-game-role-transition",
-          "file": "venus/venus-exp-game-role-transition.md",
-          "route": "/venus/venus-exp-game-role-transition",
+          "file": "venus/social/venus-exp-game-role-transition.md",
+          "route": "/venus/social/venus-exp-game-role-transition",
           "title": "游戏角色、跨游戏承接与第二习惯",
           "emoji": "🎮",
           "summary": "复玩、平台回访、跨游戏迁移、关系覆盖和第二习惯须分别衡量。",
@@ -354,8 +363,8 @@
         {
           "type": "page",
           "slug": "venus-exp-new-tie-generation",
-          "file": "venus/venus-exp-new-tie-generation.md",
-          "route": "/venus/venus-exp-new-tie-generation",
+          "file": "venus/social/venus-exp-new-tie-generation.md",
+          "route": "/venus/social/venus-exp-new-tie-generation",
           "title": "新关系生成与网络再生产",
           "emoji": "🎮",
           "summary": "从合格曝光、互动到持续新关系的研究框架及竞争解释。",
@@ -365,8 +374,8 @@
         {
           "type": "page",
           "slug": "venus-exp-crossgame-pair",
-          "file": "venus/venus-exp-crossgame-pair.md",
-          "route": "/venus/venus-exp-crossgame-pair",
+          "file": "venus/social/venus-exp-crossgame-pair.md",
+          "route": "/venus/social/venus-exp-crossgame-pair",
           "title": "跨游戏真实同局与既有关系延续",
           "emoji": "🎮",
           "summary": "以核验过的座位与同局记录观察原配对在其他游戏再同局。",
@@ -376,8 +385,8 @@
         {
           "type": "page",
           "slug": "venus-exp-voice-room-game-migration",
-          "file": "venus/venus-exp-voice-room-game-migration.md",
-          "route": "/venus/venus-exp-voice-room-game-migration",
+          "file": "venus/social/venus-exp-voice-room-game-migration.md",
+          "route": "/venus/social/venus-exp-voice-room-game-migration",
           "title": "语音房新游戏退热后的迁移与关系",
           "emoji": "🎮",
           "summary": "语音房新游戏退热后原房、他游和既有/新配对的历史观察。",

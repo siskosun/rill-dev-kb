@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadCatalog, resolvePageSourceAbsPath } from '../scripts/portal-store.ts';
-import { extractFirstHttpUrl, validateHttpUrl, validateSlug, upsertPageInCatalog, renderPageMarkdown } from '../theme/portal-shared.ts';
+import { extractFirstHttpUrl, validateHttpUrl, validateSlug, upsertPageInCatalog, renderPageMarkdown, isVenusGroup } from '../theme/portal-shared.ts';
 import { resolvePublicAssetRel } from '../scripts/public-assets.ts';
 
 import { checkVenusRecords } from '../scripts/venus-records.ts';
@@ -128,7 +128,7 @@ export function validateSavePayloadForKb({ payload, repoRoot, basePath = '' }: {
     }
   }
 
-  if (errors.length === 0 && (group?.id === 'venus' || rawSlug.startsWith('venus-'))) {
+  if (errors.length === 0 && ((group ? isVenusGroup(group) : false) || rawSlug.startsWith('venus-'))) {
     try {
       const { catalog: next, item } = upsertPageInCatalog(catalog, { groupId, slug: rawSlug, title, summary });
       errors.push(...checkVenusRecords(next, (entry) => entry.slug === item.slug

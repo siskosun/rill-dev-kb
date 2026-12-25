@@ -538,6 +538,6 @@ FS300《【2603】新用户留存分析》回看**2025年6—12月**注册新用
 
 ## 相关主题
 
-- [匹配密度与流失](/venus/venus-exp-matching-density)
-- [游戏长期复玩与用户补给](/venus/venus-exp-game-longevity)
-- [UNO：跨年队列与参与深度](/venus/venus-exp-uno-participation)
+- [匹配密度与流失](/venus/social/venus-exp-matching-density)
+- [游戏长期复玩与用户补给](/venus/social/venus-exp-game-longevity)
+- [UNO：跨年队列与参与深度](/venus/social/venus-exp-uno-participation)

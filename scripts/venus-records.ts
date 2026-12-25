@@ -1,5 +1,5 @@
 import type { PortalCatalog, PortalPageItem } from '../theme/portal-shared.ts';
-import { extractBodyForEditor } from '../theme/portal-shared.ts';
+import { extractBodyForEditor, isVenusGroup } from '../theme/portal-shared.ts';
 
 const mergedSummary = '已合并，请查看保留页。';
 const guides = new Set(['venus-home', 'venus-maintenance']);
@@ -35,7 +35,7 @@ function fields(raw: string, item: PortalPageItem, problems: string[]): Entry | 
   if (!norm(topic)) problems.push(item.slug + ' 的主题不能为空');
   let target: string | undefined;
   if (state === '已合并') {
-    const m = /^- 转至[:：]\s*\[[^\]]+\]\((\/venus\/[a-z0-9-]+)\)\s*$/.exec(lines[4] || '');
+    const m = /^- 转至[:：]\s*\[[^\]]+\]\((\/venus\/(?:[a-z0-9-]+\/)*[a-z0-9-]+)\)\s*$/.exec(lines[4] || '');
     if (!m) problems.push(item.slug + ' 已合并记录须有直达目标链接「转至」');
     else target = m[1];
     // 合并页只是旧地址/旧术语的短入口，不能在检索结果再次传播旧做法。
@@ -58,7 +58,7 @@ export function checkVenusRecords(catalog: PortalCatalog, read: (item: PortalPag
   for (const group of catalog.groups) {
     for (const item of group.items) {
       if (item.type !== 'page') continue;
-      const inVenus = group.id === 'venus';
+      const inVenus = isVenusGroup(group);
       const isVenusSlug = item.slug.startsWith('venus-');
       if (isVenusSlug ? !inVenus : inVenus) {
         problems.push(item.slug + ' 不可跨 Venus 分组或复用 Venus 前缀');

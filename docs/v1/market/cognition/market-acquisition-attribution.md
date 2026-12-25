@@ -41,5 +41,5 @@ description: "历史投放分析中共同队列、归属与标签异常的检查
 
 ## 相关主题
 
-- [内容、首局参与与匹配摩擦](/venus/venus-exp-content-matching-first-play)
-- [游戏角色、跨游戏承接与第二习惯](/venus/venus-exp-game-role-transition)
+- [内容、首局参与与匹配摩擦](/venus/social/venus-exp-content-matching-first-play)
+- [游戏角色、跨游戏承接与第二习惯](/venus/social/venus-exp-game-role-transition)

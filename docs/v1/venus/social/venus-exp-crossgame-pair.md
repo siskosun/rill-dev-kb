@@ -118,5 +118,5 @@ A+B+C+D = 9,802，A+C = 3,621。W0 没有另加座位上限，所以这组守恒
 
 ## 相关主题
 
-- [新关系生成与网络再生产](/venus/venus-exp-new-tie-generation)
-- [语音房新游戏退热后的迁移与关系](/venus/venus-exp-voice-room-game-migration)
+- [新关系生成与网络再生产](/venus/social/venus-exp-new-tie-generation)
+- [语音房新游戏退热后的迁移与关系](/venus/social/venus-exp-voice-room-game-migration)

@@ -102,5 +102,5 @@ roomAllocate是分配房间事件，不是已认证的匹配请求起点；gameS
 
 ## 相关主题
 
-- [内容、首局参与与匹配摩擦](/venus/venus-exp-content-matching-first-play)
-- [新关系生成与网络再生产](/venus/venus-exp-new-tie-generation)
+- [内容、首局参与与匹配摩擦](/venus/social/venus-exp-content-matching-first-play)
+- [新关系生成与网络再生产](/venus/social/venus-exp-new-tie-generation)

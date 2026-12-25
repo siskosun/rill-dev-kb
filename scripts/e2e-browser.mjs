@@ -76,8 +76,13 @@ async function openSearch(page, query) {
   const input = page.locator('input:visible').last();
   await input.waitFor({ state: 'visible', timeout: 5000 });
   await input.fill(query);
-  await page.waitForTimeout(800);
   return input;
+}
+
+async function waitForSearchPath(page, pathPart) {
+  await page.waitForFunction((part) => {
+    return [...document.querySelectorAll('li.rp-suggest-item a')].some((a) => (a.getAttribute('href') || '').includes(part));
+  }, pathPart, { timeout: 20_000 });
 }
 
 const browser = await chromium.launch({
@@ -167,20 +172,22 @@ try {
 
   await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
   await openSearch(page, 'GC抖动');
+  await waitForSearchPath(page, '/guide/performance');
   assert((await modalHrefs()).some((h) => h.startsWith('/guide/performance')), '浏览器弹窗搜索「GC抖动」结果行命中性能页');
 
   await page.locator('input:visible').last().fill('碰撞 检测');
-  await page.waitForTimeout(800);
+  await waitForSearchPath(page, '/guide/performance');
   assert((await modalHrefs()).some((h) => h.startsWith('/guide/performance')), '浏览器弹窗搜索「碰撞 检测」结果行命中性能页');
   await page.screenshot({ path: path.join(OUT, 'search-collision-space.png') });
 
   await page.locator('input:visible').last().fill('弹幕 卡顿');
-  await page.waitForTimeout(800);
+  await waitForSearchPath(page, '/guide/performance');
   assert((await modalHrefs()).some((h) => h.startsWith('/guide/performance')), '浏览器弹窗搜索「弹幕 卡顿」结果行命中性能页（第 5 类锚定查询）');
 
   // 同页不重复断言：只看弹窗内 li.rp-suggest-item 行（不受背景侧边栏/正文链接干扰），并断言条数非零
   await page.locator('input:visible').last().fill('对象池');
-  await page.waitForTimeout(800);
+  await page.waitForFunction(() => document.querySelectorAll('li.rp-suggest-item').length >= 2, null, { timeout: 20_000 });
+  await page.waitForTimeout(200);
   const modalPaths = (await modalHrefs()).map((h) => h.split('#')[0].replace(/\/$/, '') || '/');
   assert(modalPaths.length >= 2, '弹窗搜索结果行非空（防选择器匹配 0 假通过）', { modalPaths });
   assert(new Set(modalPaths).size === modalPaths.length, '弹窗搜索「对象池」同一页面不出现重复结果行', { modalPaths });

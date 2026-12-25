@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 73 个单元测试（组件、门户/侧边栏树/导入、市场白名单与仅市场编辑者权限边界、飞书鉴权/CSRF/会话/Git 守卫与同步推送）
+npm test                 # 75 个单元测试（组件、门户/侧边栏树/导入、Venus 子目录治理、市场白名单与仅市场编辑者边界、飞书鉴权/Git 守卫同步）
 npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含无市场公开变体零泄漏断言与搜索隔离）
 ```
 
@@ -47,7 +47,7 @@ npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含�
 - 侧边栏通过 `rspress.config.ts` 内的本地插件 `portalCatalogSidebarPlugin` 在每次 `config` 钩子里**用 `fs.readFileSync` 从磁盘实时读取 `catalog.json`** 重建，避开 Rsbuild `loadConfig` 把静态 import 的 JSON 内联进配置缓存导致改目录不刷新的问题。
 - **多级目录自动成树（`theme/sidebar-tree.ts`）**：侧边栏父子关系完全由 `group.dir` 前缀推导（如 `market/cognition` 自动成为 `market` 的子组，不在 `rspress.config.ts` 写死 id 拼接），组内直属条目在前、子目录组在后；有子目录或超过 10 篇的组默认折叠，组标题 `link` 指向该组首个页面（Rspress 首次点击导航并展开）。主页在组有子目录或超过 8 篇时先展示前 6 篇卡片并提供「查看全部 N 篇」前端展开按钮；`/admin` 列表超过 50 条自动分页。
 - **独立的知识空间分组**：
-  - `Venus 工作室`（`group.id = 'venus'`，目录 `docs/v1/venus/`）：只维护「经验」（`venus-exp-`）与「项目」（`venus-project-`）两类记录，强制四行元信息、一主题一页与已合并短格式；`venus-` 前缀 slug 只能放在该组。
+  - `Venus 工作室`（目录 `docs/v1/venus/`）：只维护「经验」（`venus-exp-`）与「项目」（`venus-project-`）两类记录，强制四行元信息、跨子目录一主题一页与已合并短格式；`venus-` 前缀 slug 只能放在 Venus 目录树内（根组 `venus` 或子目录组 `venus-` 开头且 `dir` 为 `venus/...` 的组）。当前含子目录组 **`venus-social`「玩吧社交研究」**（`dir: 'venus/social'`，目录 `docs/v1/venus/social/`，路由 `/venus/social/<slug>`），收纳 9 篇游戏内社交/匹配/关系研究记录；`venus-home`、`记录与维护`、`技能系统设计规范` 保留在 Venus 根组。
   - `市场分析`（`group.id = 'market'`，目录 `docs/v1/market/`）：根目录顶层独立市场知识库，侧边栏顶层组 + 顶部导航项直达 `/market/market-home`。下设四个子目录组：`market-cognition`（统一市场认知，`market/cognition`）、`market-history`（历史数据与经验，`market/history`）、`market-assets`（资产复用与世界书，`market/assets`，含独立「世界书入口」页）、`market-data`（数据接口与取数，`market/data`，含真实只读数据查询入口登记表与 `docs/public/market/data-interfaces.json` 机器可读清单）。市场各组使用普通 slug 与普通 Markdown，不走 Venus 前缀和四行格式校验；市场页中的 `- 类型：...` 仅作普通说明文字。
 
 ### 批量导入（校验式 import，替代绕检 autoDiscover）

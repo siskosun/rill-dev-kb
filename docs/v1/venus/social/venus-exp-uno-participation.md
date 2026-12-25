@@ -381,5 +381,5 @@ Bridge #3818/#3820使用相同的C22纳入69个原始游戏ID集合，对2025-09
 
 ## 相关主题
 
-- [内容、首局参与与匹配摩擦](/venus/venus-exp-content-matching-first-play)
-- [游戏长期复玩与用户补给](/venus/venus-exp-game-longevity)
+- [内容、首局参与与匹配摩擦](/venus/social/venus-exp-content-matching-first-play)
+- [游戏长期复玩与用户补给](/venus/social/venus-exp-game-longevity)

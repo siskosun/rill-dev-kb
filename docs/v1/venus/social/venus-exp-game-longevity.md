@@ -223,5 +223,5 @@ FS039的2026年8月10日周会记载，上周游戏用户数加入派对游戏�
 
 ## 相关主题
 
-- [游戏角色、跨游戏承接与第二习惯](/venus/venus-exp-game-role-transition)
-- [UNO：跨年队列与参与深度](/venus/venus-exp-uno-participation)
+- [游戏角色、跨游戏承接与第二习惯](/venus/social/venus-exp-game-role-transition)
+- [UNO：跨年队列与参与深度](/venus/social/venus-exp-uno-participation)

@@ -423,5 +423,5 @@ D 类并非没有后续成功加友记录：5,667 个配对中有 107 个（1.9%
 
 ## 相关主题
 
-- [新关系生成与网络再生产](/venus/venus-exp-new-tie-generation)
-- [跨游戏真实同局与既有关系延续](/venus/venus-exp-crossgame-pair)
+- [新关系生成与网络再生产](/venus/social/venus-exp-new-tie-generation)
+- [跨游戏真实同局与既有关系延续](/venus/social/venus-exp-crossgame-pair)

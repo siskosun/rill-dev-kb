@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 139356,
-        "kbPort": 54585,
-        "proxyPort": 54586
+        "pid": 131620,
+        "kbPort": 59840,
+        "proxyPort": 59841
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:54586/kb/"
+        "finalUrl": "http://127.0.0.1:59841/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:54586/auth/callback"
+        "redirectUri": "http://127.0.0.1:59841/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:54586/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:59841/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:54586/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:59841/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -125,7 +125,7 @@
       "pass": true,
       "detail": {
         "buildMode": "content-only",
-        "buildDurationMs": 11896
+        "buildDurationMs": 15232
       }
     },
     {
@@ -136,14 +136,14 @@
       "name": "本地提交已立即 commit 且无需等待远端 push 即可返回",
       "pass": true,
       "detail": {
-        "headAfter1": "dfff7f4f"
+        "headAfter1": "cc1b52dc"
       }
     },
     {
       "name": "后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐",
       "pass": true,
       "detail": {
-        "remoteHeadAfter1": "dfff7f4f"
+        "remoteHeadAfter1": "cc1b52dc"
       }
     },
     {
@@ -174,9 +174,9 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225093655-cb5469",
-          "20261225093718-8ee512",
-          "20261225093734-56600b",
+          "20261225095523-59db95",
+          "20261225095549-87aed3",
+          "20261225095609-76b81c",
           "initial"
         ]
       }
@@ -221,7 +221,7 @@
         "status": 200,
         "via": "agent-token",
         "buildMode": "content-only",
-        "buildDurationMs": 12151
+        "buildDurationMs": 13852
       }
     },
     {
@@ -374,8 +374,8 @@
       "pass": true,
       "detail": {
         "httpStatus": 200,
-        "localHead": "2c00ae2ab3d9b8b8ca7fd7aea1bfa9ea42423642",
-        "publishSha": "2c00ae2ab3d9b8b8ca7fd7aea1bfa9ea42423642",
+        "localHead": "b30e8478dec07de914966f154e6511a5202c9cf6",
+        "publishSha": "b30e8478dec07de914966f154e6511a5202c9cf6",
         "publishBy": "git-reconcile"
       }
     },

@@ -514,6 +514,6 @@ R90 是第 90 个自然日当天登录；本次不拿含 D30 行为的关系链�
 
 ## 相关主题
 
-- [游戏长期复玩与用户补给](/venus/venus-exp-game-longevity)
-- [跨游戏真实同局与既有关系延续](/venus/venus-exp-crossgame-pair)
-- [语音房新游戏退热后的迁移与关系](/venus/venus-exp-voice-room-game-migration)
+- [游戏长期复玩与用户补给](/venus/social/venus-exp-game-longevity)
+- [跨游戏真实同局与既有关系延续](/venus/social/venus-exp-crossgame-pair)
+- [语音房新游戏退热后的迁移与关系](/venus/social/venus-exp-voice-room-game-migration)

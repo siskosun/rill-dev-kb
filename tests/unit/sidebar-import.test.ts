@@ -63,9 +63,9 @@ test('侧边栏按 dir 前缀自动父子嵌套：市场分析在根目录顶层
   assert.ok(topTexts.some((t) => t.includes('Venus')));
 
   const venus = tree.find((g) => g.text.includes('Venus 工作室'))!;
-  assert.equal(venus.collapsed, true, '超过 10 篇默认折叠');
+  assert.equal(venus.collapsed, true, '含子目录组默认折叠');
   assert.equal(venus.link, '/venus/venus-home');
-  assert.equal(venus.items.filter(isGroup).length, 0, 'Venus 下不再有市场分析子目录组');
+  assert.deepEqual(venus.items.filter(isGroup).map((g) => g.text), ['💬 玩吧社交研究'], 'Venus 下有玩吧社交研究子组且不含市场分析子目录组');
 
   const market = tree.find((g) => g.text.includes('市场分析'))!;
   assert.ok(market, '市场分析必须是根目录顶层组');
@@ -269,21 +269,21 @@ test('import：普通导入保留原文件字节、支持 .mdx 与多级目录�
   assert.equal(again.noop, true);
   assert.equal(again.imported.length, 0);
 
-  // 多级子目录 group 的 CLI 导入（--dir + --root + --json）
-  fs.mkdirSync(path.join(root, 'docs/v1/venus/competitor'), { recursive: true });
+  // 多级子目录 group 的 CLI 导入（--dir + --root + --json；非 Venus 目录走普通 slug）
+  fs.mkdirSync(path.join(root, 'docs/v1/guide/advanced'), { recursive: true });
   const catWithChild = loadCatalog(root);
   catWithChild.groups.push({
-    id: 'comp-ops', title: '竞品运营', icon: '🧭', dir: 'venus/competitor', showOnHome: false, items: [],
+    id: 'guide-advanced', title: '进阶指南', icon: '🧭', dir: 'guide/advanced', showOnHome: false, items: [],
   });
   writeCatalogAndDerived(catWithChild, root);
-  fs.writeFileSync(path.join(root, 'docs/v1/venus/competitor/comp-a.md'), `---\ntitle: 竞品甲\n---\n\n${venusBody('竞品甲主题')}`, 'utf8');
+  fs.writeFileSync(path.join(root, 'docs/v1/guide/advanced/comp-a.md'), '---\ntitle: 进阶专题甲\n---\n\n普通正文。\n', 'utf8');
   const cliOut = execFileSync(process.execPath, [
-    path.join(projectRoot, 'scripts/portal.mjs'), 'import', '--dir', 'venus/competitor', '--root', root, '--json',
+    path.join(projectRoot, 'scripts/portal.mjs'), 'import', '--dir', 'guide/advanced', '--root', root, '--json',
   ], { encoding: 'utf8' });
   const cliRes = JSON.parse(cliOut);
   assert.equal(cliRes.ok, true, JSON.stringify(cliRes));
   assert.equal(cliRes.imported.length, 1);
-  assert.equal(cliRes.imported[0].route, '/venus/competitor/comp-a');
+  assert.equal(cliRes.imported[0].route, '/guide/advanced/comp-a');
   assert.deepEqual(checkPortalConsistency(root), []);
 });
 

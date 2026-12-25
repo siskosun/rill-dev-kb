@@ -111,5 +111,5 @@ description: "从合格曝光、互动到持续新关系的研究框架及竞争
 
 ## 相关主题
 
-- [跨游戏真实同局与既有关系延续](/venus/venus-exp-crossgame-pair)
-- [语音房新游戏退热后的迁移与关系](/venus/venus-exp-voice-room-game-migration)
+- [跨游戏真实同局与既有关系延续](/venus/social/venus-exp-crossgame-pair)
+- [语音房新游戏退热后的迁移与关系](/venus/social/venus-exp-voice-room-game-migration)
