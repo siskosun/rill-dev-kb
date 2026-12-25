@@ -78,6 +78,17 @@
           "summary": "Agent 改 Git 源文件/CLI、管理员用 /admin 编辑页面与外链的简要说明。",
           "createdAt": "2026-12-24T09:47:44.423Z",
           "updatedAt": "2026-12-24T12:07:31.558Z"
+        },
+        {
+          "type": "page",
+          "slug": "llm-guide-zhichao",
+          "file": "guide/llm-guide-zhichao.md",
+          "route": "/guide/llm-guide-zhichao",
+          "title": "大模型相处指南（志超版）",
+          "emoji": "📌",
+          "summary": "志超版大模型相处指南，正文待补充。",
+          "createdAt": "2026-12-25T01:21:22.925Z",
+          "updatedAt": "2026-12-25T01:21:22.925Z"
         }
       ]
     },
