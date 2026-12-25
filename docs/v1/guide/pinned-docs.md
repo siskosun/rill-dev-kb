@@ -11,7 +11,7 @@ description: "置顶参考：大模型相处指南（志超版），以及踩坑
 
 - [AI原生互动玩法工程规范](https://moqipobing.feishu.cn/docx/DjuBdftpCogIuaxPsQDcJvE5nu4)
 
-## 接入OpeDev的提示词
+## 接入OneDev的提示词
 
 在 Codex 中配置 OneDev（TOD CLI 与八个官方 Skills）可直接使用下面这段提示词。点击代码块右上角的复制按钮即可一键复制全文，粘贴到 Codex 发送即可：
 

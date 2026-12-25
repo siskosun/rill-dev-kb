@@ -53,10 +53,11 @@ describe('站点外观与版本配置约束', () => {
     }
   });
 
-  it('置顶文档底部包含接入OpeDev的提示词完整原文代码块且位于四篇链接之后', () => {
+  it('置顶文档底部包含接入OneDev的提示词完整原文代码块且位于四篇链接之后', () => {
     const md = fs.readFileSync(path.join(root, 'docs', 'v1', 'guide', 'pinned-docs.md'), 'utf8');
+    assert.ok(!md.includes('OpeDev'), '标题不得残留 OpeDev 错误拼写');
     const linkIdx = md.indexOf('https://moqipobing.feishu.cn/docx/DjuBdftpCogIuaxPsQDcJvE5nu4)');
-    const sectionIdx = md.indexOf('接入OpeDev的提示词');
+    const sectionIdx = md.indexOf('接入OneDev的提示词');
     assert.ok(linkIdx >= 0 && sectionIdx > linkIdx, '提示词章节应位于原有飞书链接之后');
     const fenceStart = md.indexOf('```text\n', sectionIdx);
     const fenceEnd = md.indexOf('\n```', fenceStart + 8);
