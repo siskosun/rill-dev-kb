@@ -10,6 +10,8 @@ import {
   type PortalCatalog,
 } from '../theme/portal-shared.ts';
 
+import { checkVenusRecords } from './venus-records.ts';
+
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function catalogPath(root = projectRoot) {
@@ -108,6 +110,12 @@ export function applySavePayload(payload: Record<string, unknown>, root = projec
     }
 
     const md = renderPageMarkdown(finalItem, content);
+    if (finalItem.slug.startsWith('venus-') || prevFile?.startsWith('venus/') || finalItem.file.startsWith('venus/')) {
+      const problems = checkVenusRecords(finalCatalog, (entry) =>
+        entry.slug === finalItem.slug ? md : fs.readFileSync(resolvePageSourceAbsPath(root, entry.file), 'utf8'),
+      );
+      if (problems.length) throw new Error(problems.join('；'));
+    }
     writeFileAtomic(resolvePageSourceAbsPath(root, finalItem.file), md);
     if (prevFile && prevFile !== finalItem.file) {
       // 跨分组移动时移除旧位置的源文件，避免遗留孤儿页面触发一致性门禁
@@ -212,5 +220,8 @@ export function checkPortalConsistency(root = projectRoot) {
       }
     }
   }
+  problems.push(...checkVenusRecords(catalog, (entry) =>
+    fs.readFileSync(resolvePageSourceAbsPath(root, entry.file), 'utf8'),
+  ));
   return problems;
 }

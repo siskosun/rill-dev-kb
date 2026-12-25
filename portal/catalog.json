@@ -124,6 +124,37 @@
       ]
     },
     {
+      "id": "venus",
+      "title": "Venus 工作室",
+      "icon": "📚",
+      "dir": "venus",
+      "showOnHome": true,
+      "items": [
+        {
+          "type": "page",
+          "slug": "venus-home",
+          "file": "venus/venus-home.md",
+          "route": "/venus/venus-home",
+          "title": "Venus 知识入口",
+          "emoji": "📚",
+          "summary": "查找工作经验、项目档案与历史记录",
+          "createdAt": "2026-12-25T03:27:21.052Z",
+          "updatedAt": "2026-12-25T03:27:21.052Z"
+        },
+        {
+          "type": "page",
+          "slug": "venus-maintenance",
+          "file": "venus/venus-maintenance.md",
+          "route": "/venus/venus-maintenance",
+          "title": "记录与维护",
+          "emoji": "📝",
+          "summary": "经验、项目档案模板及去重、冲突和版本回溯约定",
+          "createdAt": "2026-12-25T03:27:21.229Z",
+          "updatedAt": "2026-12-25T03:27:21.229Z"
+        }
+      ]
+    },
+    {
       "id": "links",
       "title": "外部链接",
       "icon": "🔗",

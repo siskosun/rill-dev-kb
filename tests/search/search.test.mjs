@@ -87,6 +87,15 @@ describe(`Rspress 2.2.0 中文搜索回归（单版本，outDir=${outDir}, base=
     }
   });
 
+  it('Venus 经验与历史查询能命中新知识空间且同页不重复', async () => {
+    const after = await enhancedSearch(pages, 'Venus 历史');
+    const routes = after.map((i) => i.link.split('#')[0]);
+    assert.ok(routes.includes('/venus/venus-home'));
+    assert.equal(new Set(routes).size, routes.length);
+    const records = await enhancedSearch(pages, '冲突 维护');
+    assert.ok(records.some((i) => i.link.split('#')[0] === '/venus/venus-maintenance'));
+  });
+
   it('默认结果带 #锚点 时合并后同一页面也只出现一次（防重复回归）', async () => {
     const after = await enhancedSearch(pages, '对象池');
     const pageKeys = after.map((item) => item.link.split('#')[0].replace(/\/+$/, '') || '/');

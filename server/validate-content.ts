@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadCatalog } from '../scripts/portal-store.ts';
-import { extractFirstHttpUrl, validateHttpUrl, validateSlug } from '../theme/portal-shared.ts';
+import { loadCatalog, resolvePageSourceAbsPath } from '../scripts/portal-store.ts';
+import { extractFirstHttpUrl, validateHttpUrl, validateSlug, upsertPageInCatalog, renderPageMarkdown } from '../theme/portal-shared.ts';
 import { resolvePublicAssetRel } from '../scripts/public-assets.ts';
+
+import { checkVenusRecords } from '../scripts/venus-records.ts';
 
 function stripCode(markdown: string): string {
   return markdown.replace(/```[\s\S]*?```/g, '').replace(/`[^`]*`/g, '');
@@ -25,13 +27,13 @@ function normalizeRouteTarget(rawTarget: string, basePath: string): string {
   return p ? `/${p}` : '/';
 }
 
-export function validateSavePayloadForKb({ payload, repoRoot, basePath = '' }) {
+export function validateSavePayloadForKb({ payload, repoRoot, basePath = '' }: { payload: Record<string, unknown> | null | undefined; repoRoot: string; basePath?: string }) {
   const errors: string[] = [];
   const warnings: string[] = [];
   let suggestedUrl: string | null = null;
 
   const kind = payload?.kind;
-  if (kind !== 'page' && kind !== 'link') {
+  if (!payload || (kind !== 'page' && kind !== 'link')) {
     errors.push(`保存类型 kind 必须为 page 或 link，当前为: ${String(kind)}`);
     return { ok: false, valid: false, errors, warnings, suggestedUrl };
   }
@@ -126,5 +128,15 @@ export function validateSavePayloadForKb({ payload, repoRoot, basePath = '' }) {
     }
   }
 
+  if (errors.length === 0 && (group?.id === 'venus' || rawSlug.startsWith('venus-'))) {
+    try {
+      const { catalog: next, item } = upsertPageInCatalog(catalog, { groupId, slug: rawSlug, title, summary });
+      errors.push(...checkVenusRecords(next, (entry) => entry.slug === item.slug
+        ? renderPageMarkdown(item, content)
+        : fs.readFileSync(resolvePageSourceAbsPath(repoRoot, entry.file), 'utf8')));
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
   return { ok: errors.length === 0, valid: errors.length === 0, errors, warnings, suggestedUrl };
 }
