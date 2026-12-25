@@ -41,9 +41,15 @@ describe('站点外观与版本配置约束', () => {
     assert.ok(md.includes('[AI原生互动玩法工程规范](https://moqipobing.feishu.cn/docx/DjuBdftpCogIuaxPsQDcJvE5nu4)'), '缺少飞书链接: AI原生互动玩法工程规范');
   });
 
-  it('大模型相处指南（志超版）页面已建且正文暂为占位', () => {
+  it('大模型相处指南（志超版）页面包含交流语气、技能分享与两个 zip 附件', () => {
     const md = fs.readFileSync(path.join(root, 'docs', 'v1', 'guide', 'llm-guide-zhichao.md'), 'utf8');
     assert.ok(md.includes('title: "大模型相处指南（志超版）"'), '页面标题不正确');
-    assert.ok(md.includes('正文待补充。'), '占位正文缺失');
+    assert.ok(md.includes('交流语气') && md.includes('技能分享'), '缺少交流语气或技能分享章节');
+    assert.ok(!md.includes('正文待补充'), '占位正文应已替换为正式内容');
+    assert.ok(md.includes('game-compass-v1.0.0.zip') && md.includes('product-investment-gate-v1.0.0.zip'), '缺少技能 zip 下载链接');
+    for (const name of ['game-compass-v1.0.0.zip', 'product-investment-gate-v1.0.0.zip']) {
+      const zipPath = path.join(root, 'docs', 'public', 'skills', name);
+      assert.ok(fs.existsSync(zipPath) && fs.statSync(zipPath).size > 1000, `zip 文件缺失或为空: ${name}`);
+    }
   });
 });
