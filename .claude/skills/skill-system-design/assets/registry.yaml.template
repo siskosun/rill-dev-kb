@@ -1,0 +1,94 @@
+# 版本化注册表模板
+# 铁律：code 全局唯一；废弃只标 deprecated_version，永不复用；每项六要素齐全。
+# 校验：python scripts/validate_registry.py <本文件>
+
+meta:
+  project: "<项目名>"
+  version: "1.0.0"
+  logic_tps: 30                 # <TBD> 按项目确认
+  global_action_gap_ticks: 2    # <TBD> 替代裸「2帧」
+  max_trigger_depth: 8
+  max_reentry: 1
+  id_namespaces:
+    player_skill: "PSK-"
+    skill: "SK-"
+    effect: "EF-"
+    sub_skill: "SS-"
+    trigger: "TR-"
+    target_get: "TG-"
+    status: "ST-"
+
+condition_codes:
+  - code: 110
+    name: UNIT_TYPE_IS
+    since_version: "1.0.0"
+    deprecated_version: null
+    owner: combat
+    params: [unitRef, unitType]
+    boundary: { unitType: "枚举，见 enums.unit_type" }
+    default: null
+    failure: "参数缺失时返回 false 并记 debug 日志"
+    acceptance_cases: [TC-COND-001]
+
+effect_ops:
+  - op: DAMAGE_NORMAL
+    since_version: "1.0.0"
+    deprecated_version: null
+    owner: combat
+    signature: "damageCoeff|element|tags|branches|canCrit|followUp"
+    defaults: { canCrit: 0, followUp: -1 }
+    boundary: { damageCoeff: ">=0", tags: "Ω分隔枚举" }
+    failure: "目标非 UNIT 时静默无效果并记 debug 日志"
+    acceptance_cases: [TC-DMG-001, TC-DMG-002]
+
+trigger_events:
+  - code: DAMAGE_START
+    since_version: "1.0.0"
+    deprecated_version: null
+    owner: combat
+    payload: [caster, owner, source, target, targetPos, eventDamage]
+    boundary: { eventDamage: ">=0" }
+    default: null
+    failure: "事件派发失败不影响原结算，记 error 日志"
+    acceptance_cases: [TC-EVT-001]
+
+status_types:
+  - code: TAUNT
+    since_version: "1.0.0"
+    deprecated_version: null
+    owner: combat
+    signature: "durationTicks|maxStack|exclusiveWith|removeOnCasterDeath"
+    defaults: { maxStack: 1, removeOnCasterDeath: true }
+    boundary: { durationTicks: ">0" }
+    failure: "重复嘲讽按配置覆盖，单目标同时仅一个生效"
+    acceptance_cases: [TC-STATUS-001]
+
+enums:
+  unit_type:
+    1: NORMAL_MONSTER
+    2: ELITE_MONSTER
+    3: BOSS_MONSTER
+    4: PLAYER_HERO
+    5: DIRECTOR
+    6: TREASURE
+    7: WALL
+    8: SUMMON
+  role:
+    1: DEFENSE
+    2: DAMAGE
+    3: SUPPORT
+  faction:
+    1: ALLY
+    2: ENEMY
+
+# 引用完整性示例（脚本将检查这些引用是否存在且无环）
+sample_wiring:
+  SK-10001:
+    cast_effect: EF-1000101
+    triggers: [TR-10001]
+  EF-1000101:
+    op: DAMAGE_NORMAL
+    next_effect: null
+  TR-10001:
+    event_code: DAMAGE_START
+    effect_ids: []

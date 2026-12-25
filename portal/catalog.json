@@ -151,6 +151,17 @@
           "summary": "经验、项目档案模板及去重、冲突和版本回溯约定",
           "createdAt": "2026-12-25T03:27:21.229Z",
           "updatedAt": "2026-12-25T03:27:21.229Z"
+        },
+        {
+          "type": "page",
+          "slug": "venus-exp-skill-system-design",
+          "file": "venus/venus-exp-skill-system-design.md",
+          "route": "/venus/venus-exp-skill-system-design",
+          "title": "技能系统设计规范",
+          "emoji": "🛠️",
+          "summary": "从需求契约到注册表与验收用例的技能系统设计 Skill：对象模型、结算管线、字段字典与校验脚本。",
+          "createdAt": "2026-12-25T05:51:55.815Z",
+          "updatedAt": "2026-12-25T05:51:55.815Z"
         }
       ]
     },
