@@ -5,18 +5,18 @@
 ## 目录职责
 
 - `portal/catalog.json`：**目录、分组、页面条目与外部链接的单一配置源**。同时驱动主页卡片和左侧侧边栏。
-- `docs/v1/<group.dir>/<slug>.md(x)`：正文 Markdown/MDX 源文件。`docs/v1/index.mdx`（主页分组与卡片）和各分组 `_meta.json` **由 `portal.mjs` 派生生成，禁止手改**；改动目录请走 `portal.mjs` 或 `sync:portal`。
+- `docs/v1/<group.dir>/<slug>.md(x)`：正文 Markdown/MDX 源文件（`group.dir` 支持多级小写目录如 `venus/market`）。左侧侧边栏由 `theme/sidebar-tree.ts` **按 `dir` 前缀自动推导父子树**（无需改 `rspress.config.ts` 写死父子拼接；组有子目录或超过 10 篇时默认折叠，组标题 `link` 直达首个页面并展开）。主页 `docs/v1/index.mdx`（主页分组与卡片）和各分组 `_meta.json` **由 `portal.mjs` 派生生成，禁止手改**；主页在组有子目录或超过 8 篇时先展示前 6 篇卡片（`limit={6}`）并提供前端「查看全部」展开；`/admin` 目录表格超过 50 条自动分页。
 - `docs/v1/admin.mdx`：管理员可视化编辑页 `/admin`。`docs/v1/api/` 为 TypeDoc 自动产物，不纳管进 `catalog.json`。
 - `components/`：纯 TS 组件（与渲染解耦、可 Node 单测）。API 由 `@rspress/plugin-typedoc` 生成。
 - `demos/<slug>/`：Phaser 可玩示例（含 `index.html` 的目录自动构建，无需登记 slug）。
 - `templates/<slug>/`：游戏模板骨架（`verify` 会对每个模板跑独立 `tsc` 与临时目录 Vite 构建，通过才可标 `verified`）。
 - `.agents/skills/<name>/SKILL.md`：Skills 唯一编辑源（含 `rill-kb-edit` 编辑专用 Skill）。`.claude/skills/` 由 `sync:skills` 全目录生成，不要直接编辑。
 - `web/`：React 展示组件（`portal/PortalHome.tsx`、`admin/AdminApp.tsx`；`AdminApp` 自动探测 `/api/auth/session` 的 `mode:'live'` 进入线上管理模式，否则回退本地桥 / 文件夹 / 导出模式）。
-- `server/`：线上 HTTP 服务（纯 JS `.mjs`，不引入新运行时 npm 依赖）：`auth.mjs`（飞书 OAuth PKCE、会话 HMAC、试玩台同规则 `classifyClient` 与 `checkMutationOrigin`）、`session-store.mjs`（原子写 JSON 持久化会话）、`kb-server.mjs`（鉴权门、静态 release 服务、Bearer 只读、Agent 令牌接口 `/api/agent/me|page|save`、串行仓库队列（前台写源文件+本地 commit+构建切 release 完成后立即响应；Git pull/push 作为后台防抖任务排在同一队列里串行执行，绝不与前台文件写入/rebase 并发）、`agent-tokens.mjs`（网页管理员签发给 Agent 的写令牌：仅在 `<dataDir>/agent-tokens.json` 存 SHA-256 哈希，明文只签发时返回一次，校验时实时核对归属 open_id 仍在当前 `adminFeishuIds` 内）。
+- `server/`：线上 HTTP 服务（纯 JS `.mjs`，不引入新运行时 npm 依赖）：`auth.mjs`（飞书 OAuth PKCE、会话 HMAC、试玩台同规则 `classifyClient` 与 `checkMutationOrigin`）、`session-store.mjs`（原子写 JSON 持久化会话）、`kb-server.mjs`（鉴权门、静态 release 服务、Bearer 只读、Agent 令牌接口 `/api/agent/me|page|save|upload|validate|import`（另有同语义管理员 session 接口 `/api/admin/import`）、串行仓库队列（前台写源文件+本地 commit+构建切 release 完成后立即响应；Git pull/push 作为后台防抖任务排在同一队列里串行执行，绝不与前台文件写入/rebase 并发）、`agent-tokens.mjs`（网页管理员签发给 Agent 的写令牌：仅在 `<dataDir>/agent-tokens.json` 存 SHA-256 哈希，明文只签发时返回一次，校验时实时核对归属 open_id 仍在当前 `adminFeishuIds` 内）。
 - `scripts/publish-release.mjs`：独立运维发布与回滚脚本（不需要飞书密钥环境变量即可 `--list` / 回滚 symlink）。
 - 附件与预检：`scripts/public-assets.ts` + `scripts/attachment-link-plugin.ts`（rehype 插件让指向 `docs/public/` 真实文件的普通 Markdown 链接自动带 base 和 `download`，配合 `rspress.config.ts` 的 `markdown.link.checkDeadLinks.excludes`）；上传落盘到 `docs/public/attachments/`（`server/upload-store.mjs` 白名单 zip/pdf/md/txt/png/jpg/jpeg/webp、默认 ≤20MB、重名哈希防覆盖）；预检在 `server/validate-content.ts`（只读不写盘）。
 - `theme/`：门户共享纯逻辑（`portal-shared.ts`）、中文搜索补丁（`token-search.ts` / `search-hooks.ts`）、全局样式（`global.css`，含「置顶文档」侧边栏加粗规则）。当前仅保留 `v1` 单版本（`multiVersion` 的 `versions` 只有 `['v1']`，Rspress 版本切换器在单版本时自动隐藏；`search.versioned=false` 使用单份索引；`docs/v2` 已删除，不要恢复 v2 或改动 `docs/v1/` 目录结构以免改变无前缀路由）。
-- `scripts/`：CLI、写入桥、构建与测试门禁脚本。
+- `scripts/`：CLI、写入桥、构建与测试门禁脚本（`import-pages.ts` 为校验式批量导入核心：只登记目标 group 直属未收录 `.md/.mdx`、不改原文件字节、不做 git 操作；默认整批事务，`partial` 才部分导入；Venus 规则全量执行）。
 
 ## 编辑页面与外部链接（Agent 标准姿势）
 
@@ -25,6 +25,8 @@
 - 新建页：`node scripts/portal.mjs add-page --group guide --slug <slug> --title "标题" --emoji "📄" --summary "摘要" --content-file <正文md路径>`（支持 stdin 管道；不要用命令行硬拼长段含引号中文）。
 - 更新页：`node scripts/portal.mjs update-page --slug <slug> [--title ...] [--summary ...] [--content-file ...]`。
 - 加外链：`node scripts/portal.mjs add-link --group links --title "名称" --url "https://..." [--emoji ...] [--summary ...]`（仅允许 http/https，同 URL 自动去重更新）。
+- 批量导入已落盘未登记的页面：先 `node scripts/portal.mjs import --group <groupId> --dry-run` 预检，再 `node scripts/portal.mjs import --group <groupId>`（默认整批事务；`--partial` 只导通过项；`--dir` 按目录匹配组）。只写 catalog 与派生文件、不动原正文、不做 git。
+- **线上批量导入纪律**：线上运行中的服务器仓库 `/opt/rill-dev-kb/repo` **禁止手工跑写模式 `portal.mjs import`**（会绕过 `kb-server.mjs` 的 `enqueueSave` 串行队列、后台 Git 推送和构建切换）。线上批量导入一律走 `POST /kb/api/agent/import`（Agent 写令牌）或 `POST /kb/api/admin/import`（飞书管理员 session + CSRF），Body `{ groupId 或 dir, partial?, dryRun? }`，两者都在服务端 `enqueueSave` 队列里执行。不要实现绕开 catalog 与 Venus 治理的 `autoDiscover`。
 - 改目录后确认派生一致：保存命令内部已自动同步派生文件；快检用 `node scripts/portal.mjs check`。
 
 ## 运行环境
@@ -50,7 +52,7 @@
 4. **引代码不抄代码**：`.mdx` 用 ` ```ts file="<root>/components/xxx.ts" ` 引入源码（整文件引入，长文件拆小模块）。
 5. **权限与提交**：未经用户明确授权，不执行 `git add` / `git commit` / `git push`。本地写入桥写盘仅改源文件，不自动 git commit。
 6. **测试语法**：`components/` 与 `tests/unit/` 不使用 TS `enum`/`namespace`/参数属性；`.mjs` 脚本（含 `server/*.mjs`、`scripts/*.mjs`）只写纯 JS，不写 TS 类型标注或 `as` 强转；`.ts` 文件才用 TS 语法，且线上 Node 22 原生加载 `.ts` 依赖时不得含非擦除语法（enum/namespace/参数属性）。
-7. **线上服务安全边界**：`server/auth.mjs` 的 `getClientIp`、`classifyClient`、`checkMutationOrigin` 规则与试玩台 `wanba-game-shelf/security.mjs` 对齐——改动前先看 `deploy/online-server.md` 和 `tests/unit/auth-server.test.mjs`，不得放宽 `isAdmin` 判定（`ADMIN_FEISHU_IDS` 只存飞书 `open_id`）。本地 `edit-bridge.mjs` 只能绑 `127.0.0.1`，绝不能挂到线上。Agent 写令牌只能调 `/api/agent/*`（含 `save`/`page`/`me`/`upload`/`validate`）和静态读取，**绝不能**允许它调用 `/api/admin/*`（含管理上传接口）或签发/吊销令牌；`/api/admin/upload`、`/api/admin/validate` 必须走飞书会话 + CSRF（上传请求 Content-Type 为 `application/octet-stream`，`checkMutationOrigin` 第 5 参数已支持）。Caddy 中普通 `/kb` 请求体上限 2MB，两个 upload 路径单独设为 22MB，修改上传大小上限时需同步调整 Caddy `request_body` 与 `KB_MAX_UPLOAD_BYTES`。
+7. **线上服务安全边界**：`server/auth.mjs` 的 `getClientIp`、`classifyClient`、`checkMutationOrigin` 规则与试玩台 `wanba-game-shelf/security.mjs` 对齐——改动前先看 `deploy/online-server.md` 和 `tests/unit/auth-server.test.mjs`，不得放宽 `isAdmin` 判定（`ADMIN_FEISHU_IDS` 只存飞书 `open_id`）。本地 `edit-bridge.mjs` 只能绑 `127.0.0.1`，绝不能挂到线上。Agent 写令牌只能调 `/api/agent/*`（含 `save`/`page`/`me`/`upload`/`validate`/`import`）和静态读取，**绝不能**允许它调用 `/api/admin/*`（含管理上传接口）或签发/吊销令牌；`/api/admin/upload`、`/api/admin/validate` 必须走飞书会话 + CSRF（上传请求 Content-Type 为 `application/octet-stream`，`checkMutationOrigin` 第 5 参数已支持）。Caddy 中普通 `/kb` 请求体上限 2MB，两个 upload 路径单独设为 22MB，修改上传大小上限时需同步调整 Caddy `request_body` 与 `KB_MAX_UPLOAD_BYTES`。
 
 ## 浏览器支持策略
 

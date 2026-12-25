@@ -94,8 +94,8 @@
   cursor: progress;
 }
 
-a.rp-sidebar-item[href$="/guide/pinned-docs"],
-a.rp-sidebar-item[href$="/guide/pinned-docs"] * {
+a.rp-sidebar-item:not(.rp-sidebar-group)[href$="/guide/pinned-docs"],
+a.rp-sidebar-item:not(.rp-sidebar-group)[href$="/guide/pinned-docs"] * {
   font-weight: 700 !important;
 }
 

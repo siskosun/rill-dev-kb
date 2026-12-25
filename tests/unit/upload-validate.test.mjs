@@ -303,3 +303,150 @@ test('后台 Git 防抖推送：HTTP 保存立即返回，后台自动合并推�
   }
   assert.equal(fx.gitSyncState.state, 'ok', '后台 Git 同步最终状态应为 ok: ' + JSON.stringify(fx.gitSyncState));
 });
+
+test('批量导入接口 import：鉴权隔离、dry-run 不写盘、默认事务失败零改动、正式导入后可读', async (t) => {
+  const fx = await startUploadFixture(t);
+  const admin = await fx.loginCookie(ADMIN_OPEN_ID);
+  const emp = await fx.loginCookie(EMP_OPEN_ID);
+  const jsonH = { 'Content-Type': 'application/json' };
+
+  const noAuth = await fx.raw('POST', '/kb/api/agent/import', jsonH, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(noAuth.status, 401, '无令牌调 agent/import 401');
+
+  const readOnly = await fx.raw('POST', '/kb/api/agent/import', {
+    ...jsonH, Authorization: 'Bearer legacy_read_only_token_123456',
+  }, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(readOnly.status, 401, '旧只读 token 不能批量导入');
+
+  const adminNoSession = await fx.raw('POST', '/kb/api/admin/import', jsonH, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(adminNoSession.status, 401, '无 session 调 admin/import 401');
+
+  const empCall = await fx.raw('POST', '/kb/api/admin/import', {
+    ...jsonH, Cookie: emp.cookie, Origin: fx.cfg.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': emp.csrf,
+  }, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(empCall.status, 403, '普通员工不能调 admin/import');
+
+  const adminNoCsrf = await fx.raw('POST', '/kb/api/admin/import', {
+    ...jsonH, Cookie: admin.cookie, Origin: fx.cfg.publicOrigin, 'X-Wanba': 'admin',
+  }, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(adminNoCsrf.status, 403, 'admin/import 必须校验 CSRF');
+
+  const mintR = await fx.raw('POST', '/kb/api/admin/agent-tokens', {
+    Cookie: admin.cookie, Origin: fx.cfg.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': admin.csrf, ...jsonH,
+  }, JSON.stringify({ label: '批量导入Agent', expiresInDays: 7 }));
+  const { token: agentToken } = await mintR.json();
+  const bh = { ...jsonH, Authorization: `Bearer ${agentToken}` };
+
+  const guideDir = path.join(fx.repoDir, 'docs', 'v1', 'guide');
+  fs.writeFileSync(path.join(guideDir, 'import-ok-a.md'), '---\ntitle: "导入甲"\ndescription: "摘要甲"\n---\n\n## 正文\n\n导入甲正文。\n');
+  fs.writeFileSync(path.join(guideDir, 'import-ok-b.mdx'), '# 导入乙标题\n\n导入乙正文。\n');
+  const catPath = path.join(fx.repoDir, 'portal', 'catalog.json');
+  const catBefore = fs.readFileSync(catPath);
+
+  const dryR = await fx.raw('POST', '/kb/api/agent/import', bh, JSON.stringify({ groupId: 'guide', dryRun: true }));
+  assert.equal(dryR.status, 200, await dryR.clone().text());
+  const dryJ = await dryR.json();
+  assert.equal(dryJ.ok, true);
+  assert.equal(dryJ.importedCount, 2);
+  assert.equal(dryJ.published, false);
+  assert.equal(dryJ.gitCommitted, false);
+  assert.equal(fs.readFileSync(catPath).equals(catBefore), true, 'dry-run 不修改 catalog');
+
+  // Venus 坏文件默认整批拒绝且不写盘、不触发构建
+  fs.writeFileSync(path.join(fx.repoDir, 'docs', 'v1', 'venus', 'venus-exp-badimport.md'), '---\ntitle: 缺字段\n---\n\n只有普通正文。\n');
+  const badR = await fx.raw('POST', '/kb/api/agent/import', bh, JSON.stringify({ groupId: 'venus' }));
+  assert.equal(badR.status, 400);
+  const badJ = await badR.json();
+  assert.equal(badJ.ok, false);
+  assert.equal(badJ.importedCount, 0);
+  assert.ok(badJ.skipped.length >= 1);
+  assert.equal(fs.readFileSync(catPath).equals(catBefore), true, '校验失败不修改 catalog');
+
+  const realR = await fx.raw('POST', '/kb/api/agent/import', bh, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(realR.status, 200, await realR.clone().text());
+  const realJ = await realR.json();
+  assert.equal(realJ.ok, true);
+  assert.equal(realJ.importedCount, 2);
+  assert.deepEqual(realJ.imported.map((x) => x.slug).sort(), ['import-ok-a', 'import-ok-b']);
+  assert.equal(realJ.published, false, 'KB_AUTO_BUILD=0 时不发布');
+
+  const pageR = await fx.raw('GET', '/kb/api/agent/page?group=guide&slug=import-ok-b', {
+    Authorization: `Bearer ${agentToken}`,
+  });
+  assert.equal(pageR.status, 200);
+  const pageJ = await pageR.json();
+  assert.equal(pageJ.page.title, '导入乙标题');
+  assert.equal(pageJ.page.isMdx, true);
+  assert.ok(pageJ.page.content.includes('导入乙正文'));
+
+  // 网页管理员 session + CSRF 也可调用 admin/import（noop 幂等返回）
+  const adminImportR = await fx.raw('POST', '/kb/api/admin/import', {
+    ...jsonH, Cookie: admin.cookie, Origin: fx.cfg.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': admin.csrf,
+  }, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(adminImportR.status, 200, await adminImportR.clone().text());
+  const adminImportJ = await adminImportR.json();
+  assert.equal(adminImportJ.ok, true);
+  assert.equal(adminImportJ.noop, true);
+
+  // Bearer 令牌不能调用 admin/import
+  const tokenOnAdmin = await fx.raw('POST', '/kb/api/admin/import', bh, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(tokenOnAdmin.status, 401);
+});
+
+test('批量导入接口 Git 集成：只提交 portal/docs 白名单、立即返回、后台同步推送远端', async (t) => {
+  const fx = await startUploadFixture(t, {
+    KB_GIT_AUTOCOMMIT: '1',
+    KB_GIT_PUSH: '1',
+    KB_GIT_SYNC_DEBOUNCE_MS: '50',
+  });
+  const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  git(fx.repoDir, ['init', '-b', 'main']);
+  git(fx.repoDir, ['config', 'user.name', 'Test']);
+  git(fx.repoDir, ['config', 'user.email', 'test@example.com']);
+  git(fx.repoDir, ['add', '-A']);
+  git(fx.repoDir, ['commit', '-m', 'init']);
+  const remoteBare = path.join(fx.tmp, 'remote.git');
+  execFileSync('git', ['init', '--bare', '-b', 'main', remoteBare]);
+  git(fx.repoDir, ['remote', 'add', 'origin', remoteBare.split('\\').join('/')]);
+  git(fx.repoDir, ['push', '-u', 'origin', 'main']);
+
+  // 白名单外的未跟踪脚本文件不能被 git add 混进提交
+  fs.mkdirSync(path.join(fx.repoDir, 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(fx.repoDir, 'scripts', 'unrelated-local.txt'), 'local only');
+
+  const guideDir = path.join(fx.repoDir, 'docs', 'v1', 'guide');
+  fs.writeFileSync(path.join(guideDir, 'import-git-a.md'), '---\ntitle: "Git导入甲"\n---\n\n正文甲。\n');
+
+  const admin = await fx.loginCookie(ADMIN_OPEN_ID);
+  const mintR = await fx.raw('POST', '/kb/api/admin/agent-tokens', {
+    Cookie: admin.cookie, Origin: fx.cfg.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': admin.csrf, 'Content-Type': 'application/json',
+  }, JSON.stringify({ label: '导入GitAgent', expiresInDays: 7 }));
+  const { token: agentToken } = await mintR.json();
+
+  const res = await fx.raw('POST', '/kb/api/agent/import', {
+    Authorization: `Bearer ${agentToken}`, 'Content-Type': 'application/json',
+  }, JSON.stringify({ groupId: 'guide' }));
+  assert.equal(res.status, 200, await res.clone().text());
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.importedCount, 1);
+  assert.equal(body.gitCommitted, true);
+  assert.equal(body.gitPushed, false);
+  assert.equal(body.gitPushScheduled, true);
+
+  const filesInCommit = git(fx.repoDir, ['show', '--name-only', '--format=', 'HEAD']).split('\n').filter(Boolean);
+  assert.ok(filesInCommit.length >= 2, '包含新页面与 catalog');
+  assert.ok(filesInCommit.every((f) => f.startsWith('portal/') || f.startsWith('docs/')), '只提交 portal/ 与 docs/ 文件');
+  assert.equal(git(fx.repoDir, ['log', '-1', '--format=%an']), '上传管理员', '提交作者为令牌归属管理员');
+
+  const localHead = git(fx.repoDir, ['rev-parse', 'HEAD']);
+  let remoteHead = '';
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    remoteHead = git(remoteBare, ['rev-parse', 'main']);
+    if (remoteHead === localHead) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(remoteHead, localHead, '后台防抖推送把导入提交同步到远端');
+  assert.equal(fs.existsSync(path.join(fx.repoDir, 'scripts', 'unrelated-local.txt')), true);
+});

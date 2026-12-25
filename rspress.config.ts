@@ -6,6 +6,7 @@ import { normalizeKbBase } from './scripts/kb-base.ts';
 import { attachmentRehypePlugin } from './scripts/attachment-link-plugin.ts';
 import { resolvePublicAssetRel } from './scripts/public-assets.ts';
 import type { PortalCatalog } from './theme/portal-shared.ts';
+import { buildSidebarGroupsFromCatalog } from './theme/sidebar-tree.ts';
 
 const base = normalizeKbBase(process.env.KB_BASE || '/');
 const outDir = base !== '/' ? 'doc_build_subpath' : 'doc_build';
@@ -16,27 +17,10 @@ function readCatalogFresh(): PortalCatalog {
 }
 
 function buildSidebarFromCatalog(catalog: PortalCatalog) {
-  type SidebarGroup = { text: string; collapsible: boolean; collapsed: boolean; items: Array<{ text: string; link: string } | SidebarGroup> };
-  const groups = catalog.groups.map((g): SidebarGroup & { id: string } => ({
-    id: g.id,
-    text: `${g.icon} ${g.title}`,
-    collapsible: true,
-    collapsed: false,
-    items: g.items.map((item) =>
-      item.type === 'link'
-        ? { text: `${item.emoji} ${item.title}`, link: item.url }
-        : { text: `${item.emoji} ${item.title}`, link: item.route },
-    ),
-  }));
-  const venus = groups.find((g) => g.id === 'venus');
-  const market = groups.find((g) => g.id === 'venus-market');
-  if (venus && market) venus.items.push(market);
-  const catalogSidebarGroups = groups.filter((g) => !venus || g.id !== 'venus-market').map(({ id, ...g }) => g);
-
   return {
     '/': [
       { text: `${catalog.site.icon} ${catalog.site.title}`, link: '/' },
-      ...catalogSidebarGroups,
+      ...buildSidebarGroupsFromCatalog(catalog),
       {
         text: '📑 API 参考（TypeDoc）',
         collapsible: true,

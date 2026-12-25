@@ -330,6 +330,19 @@
   overflow-x: auto;
 }
 
+.rill-admin__pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.rill-admin__pagination-info {
+  font-size: 0.86rem;
+  color: var(--rp-c-text-2, #5b6472);
+}
+
 .rill-admin__table {
   width: 100%;
   table-layout: fixed;

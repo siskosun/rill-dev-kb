@@ -7,6 +7,7 @@ import {
   extractBodyForEditor,
   extractFirstHttpUrl,
   formatRelativeUpdate,
+  paginateItems,
   renderPageMarkdown,
   upsertLinkInCatalog,
   upsertPageInCatalog,
@@ -34,6 +35,8 @@ interface FsDirHandleLike {
 
 type WriteMode = 'checking' | 'bridge' | 'fs' | 'export' | 'live';
 type FilterKind = 'all' | 'page' | 'link';
+
+const ADMIN_PAGE_SIZE = 50;
 
 interface LiveSessionState {
   authenticated: boolean;
@@ -115,6 +118,10 @@ export default function AdminApp() {
   const [filterKind, setFilterKind] = useState<FilterKind>('all');
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
+  const [pageIndex, setPageIndex] = useState(0);
+  useEffect(() => {
+    setPageIndex(0);
+  }, [filterKind, groupFilter, query]);
   const [statusMsg, setStatusMsg] = useState(
     isDevRuntime
       ? '正在检测线上登录状态与本地编辑桥…'
@@ -565,6 +572,9 @@ export default function AdminApp() {
     return result;
   }, [catalog, filterKind, groupFilter, query]);
 
+  const pagination = useMemo(() => paginateItems(rows, pageIndex, ADMIN_PAGE_SIZE), [rows, pageIndex]);
+  const pagedRows = pagination.pageItems;
+
   const counts = useMemo(() => {
     const all = catalog.groups.flatMap((g) => g.items);
     return {
@@ -777,7 +787,7 @@ export default function AdminApp() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map(({ groupId, groupTitle, item }) => (
+                {pagedRows.map(({ groupId, groupTitle, item }) => (
                   <tr key={item.type === 'link' ? `l-${item.id}` : `p-${item.slug}`}>
                     <td>
                       <div className="rill-admin__item-title">
@@ -820,6 +830,29 @@ export default function AdminApp() {
               </tbody>
             </table>
           </div>
+          {pagination.totalPages > 1 ? (
+            <nav className="rill-admin__pagination" aria-label="目录分页">
+              <button
+                type="button"
+                className="rill-btn rill-btn--light rill-btn--sm"
+                disabled={pagination.pageIndex <= 0}
+                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+              >
+                上一页
+              </button>
+              <span className="rill-admin__pagination-info">
+                第 {pagination.pageIndex + 1} / {pagination.totalPages} 页 · 共 {pagination.totalItems} 条
+              </span>
+              <button
+                type="button"
+                className="rill-btn rill-btn--light rill-btn--sm"
+                disabled={pagination.pageIndex >= pagination.totalPages - 1}
+                onClick={() => setPageIndex((p) => Math.min(pagination.totalPages - 1, p + 1))}
+              >
+                下一页
+              </button>
+            </nav>
+          ) : null}
         </section>
       </div>
 

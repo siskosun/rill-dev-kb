@@ -15,6 +15,7 @@ import { createAgentTokenStore } from './agent-tokens.mjs';
 import { writeUploadedFileToRepo } from './upload-store.mjs';
 import { validateSavePayloadForKb } from './validate-content.ts';
 import { applySavePayload, loadCatalog, readPageForEditor } from '../scripts/portal-store.ts';
+import { importDirectoryToCatalog } from '../scripts/import-pages.ts';
 
 const CSP_VALUE = [
   "default-src 'self'",
@@ -712,6 +713,220 @@ export function createKbServer(options) {
     };
   }
 
+  async function performImport(input, session) {
+    const groupId = typeof input.groupId === 'string' ? input.groupId.trim() : '';
+    const dir = typeof input.dir === 'string' ? input.dir.trim() : '';
+    if (!groupId && !dir) {
+      return {
+        httpStatus: 400,
+        body: { ok: false, error: '请提供 groupId（分组 id 或名称）或 dir（分组目录路径，如 venus 或 venus/market）', imported: [], skipped: [] },
+      };
+    }
+    const partial = input.partial === true;
+    const dryRun = input.dryRun === true;
+    const actorName = sanitizeGitIdentityName(session?.name || 'Agent');
+    const result = importDirectoryToCatalog({
+      root: config.repoDir,
+      groupId: groupId || undefined,
+      dir: dir || undefined,
+      partial,
+      dryRun,
+    });
+    const baseBody = {
+      ok: result.ok,
+      dryRun,
+      partial,
+      groupId: result.groupId,
+      dir: result.dir,
+      imported: result.imported,
+      skipped: result.skipped,
+      importedCount: result.imported.length,
+      skippedCount: result.skipped.length,
+      message: result.message,
+    };
+    if (!result.ok) {
+      return {
+        httpStatus: 400,
+        body: {
+          ...baseBody,
+          published: false,
+          gitCommitted: false,
+          gitPushed: false,
+          errors: result.errors,
+          error: result.errors[0] || result.message,
+        },
+      };
+    }
+    if (dryRun || result.noop || result.imported.length === 0) {
+      return {
+        httpStatus: 200,
+        body: {
+          ...baseBody,
+          noop: Boolean(result.noop),
+          published: false,
+          buildMode: 'none',
+          gitCommitted: false,
+          gitPushed: false,
+        },
+      };
+    }
+
+    const warnings = [];
+    const gitInfo = { committed: false, commitSha: '', pushed: false };
+    const hasGitDir = fs.existsSync(path.join(config.repoDir, '.git'));
+    if (config.gitAutoCommit && hasGitDir) {
+      const gitIdentity = {
+        GIT_AUTHOR_NAME: actorName,
+        GIT_COMMITTER_NAME: actorName,
+        GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
+        GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
+      };
+      await runGit(['add', '--', 'portal', 'docs'], gitIdentity);
+      const staged = (await runGit(['diff', '--cached', '--name-only'], gitIdentity)).stdout
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const disallowed = staged.filter(
+        (p) =>
+          !(
+            p.startsWith('portal/') ||
+            (p.startsWith('docs/') &&
+              !p.startsWith('docs/v1/api/') &&
+              !p.startsWith('docs/v2/api/') &&
+              (!p.startsWith('docs/public/') || p.startsWith('docs/public/attachments/')))
+          ),
+      );
+      if (disallowed.length) {
+        await runGit(['reset', '-q', '--', ...disallowed], gitIdentity).catch(() => {});
+        throw new Error(`安全检查拒绝提交非知识源文件: ${disallowed.join(', ')}`);
+      }
+      if (staged.length > 0) {
+        const msg = `docs(kb): import ${result.imported.length} pages into ${result.groupId} via ${actorName}`;
+        await runGit(['-c', `user.name=${actorName}`, '-c', 'user.email=kb-editor@rill-dev-kb.local', 'commit', '-m', msg], gitIdentity);
+        gitInfo.committed = true;
+        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+      } else {
+        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+      }
+    } else if (config.gitAutoCommit && !hasGitDir) {
+      warnings.push('仓库目录尚无 .git，已写入源文件但未执行 git commit');
+    }
+
+    let releaseName = '';
+    let buildDurationMs = 0;
+    let buildMode = 'none';
+    if (config.autoBuild) {
+      const allPlainMd = result.imported.every((item) => item.file.endsWith('.md'));
+      const probe = { kind: 'page', item: { file: result.imported[0].file } };
+      buildMode = allPlainMd && shouldUseContentBuild(probe, config.repoDir, config.fastContentBuild) ? 'content-only' : 'full';
+      const buildEnv = {
+        ...process.env,
+        PATH: `${path.dirname(config.nodeBin)}${path.delimiter}${process.env.PATH || ''}`,
+        KB_BASE: config.basePath || '/',
+        RSPRESS_PERSISTENT_CACHE: 'false',
+        NODE_OPTIONS: '--max-old-space-size=1024',
+      };
+      const buildArgs = [path.join(config.repoDir, 'scripts', 'run-build.mjs')];
+      if (buildMode === 'content-only') buildArgs.push('--content-only');
+      const build = await runChild(config.nodeBin, buildArgs, {
+        cwd: config.repoDir,
+        env: buildEnv,
+        timeoutMs: config.buildTimeoutMs,
+      });
+      buildDurationMs = build.durationMs;
+
+      const logStamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const logFile = path.join(config.dataDir, 'logs', `build-${logStamp}.log`);
+      const logText = `$ build run-build.mjs (import, code=${build.code}, ${build.durationMs}ms)\n${build.stdout}\n--- STDERR ---\n${build.stderr}\n`;
+      try {
+        fs.writeFileSync(logFile, logText, { encoding: 'utf8', mode: 0o600 });
+      } catch {
+        // 日志写失败不影响结果判断
+      }
+
+      if (build.code !== 0) {
+        if (config.gitPush && config.gitAutoCommit) scheduleGitSync();
+        return {
+          httpStatus: 500,
+          body: {
+            ...baseBody,
+            savedToGit: true,
+            gitCommitted: gitInfo.committed,
+            gitCommitSha: gitInfo.commitSha,
+            gitPushed: gitInfo.pushed,
+            gitPushScheduled: Boolean(config.gitPush && config.gitAutoCommit),
+            published: false,
+            buildMode,
+            buildDurationMs,
+            catalog: result.catalog,
+            warnings,
+            error: `已导入 ${result.imported.length} 篇并写入源文件${gitInfo.committed ? '并提交 Git' : ''}，但构建未通过，线上仍显示上一版本。`,
+            buildLogTail: tailText(`${build.stderr}\n${build.stdout}`, 5000),
+            buildLogName: path.basename(logFile),
+          },
+        };
+      }
+
+      const stamp = `${new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14)}-${crypto.randomBytes(3).toString('hex')}`;
+      releaseName = stamp;
+      const outDirName = config.basePath ? 'doc_build_subpath' : 'doc_build';
+      const srcOut = path.join(config.repoDir, outDirName);
+      const stagingDir = path.join(config.releasesDir, `.staging-${stamp}`);
+      const finalReleaseDir = path.join(config.releasesDir, stamp);
+      fs.mkdirSync(config.releasesDir, { recursive: true });
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      fs.cpSync(srcOut, stagingDir, { recursive: true });
+      fs.renameSync(stagingDir, finalReleaseDir);
+      switchSymlinkAtomic(config.currentLink, finalReleaseDir);
+      pruneOldReleases(config, stamp);
+
+      lastPublish = {
+        release: releaseName,
+        at: new Date().toISOString(),
+        by: session?.name || 'Agent',
+        gitCommitSha: gitInfo.commitSha,
+        gitPushed: gitInfo.pushed,
+        buildMode,
+        buildDurationMs,
+      };
+      try {
+        fs.writeFileSync(stateFile, JSON.stringify(lastPublish, null, 2), { encoding: 'utf8', mode: 0o600 });
+      } catch {
+        // 忽略状态文件写入失败
+      }
+    }
+
+    if (config.gitPush && config.gitAutoCommit) scheduleGitSync();
+
+    const secs = (buildDurationMs / 1000).toFixed(1);
+    const publishText = config.autoBuild
+      ? `已自动构建并发布上线（${buildMode === 'content-only' ? '内容快速构建' : '完整构建'} ${secs} 秒，release ${releaseName}，无需重启服务）`
+      : '已写入源文件（当前配置未开启自动构建发布）';
+    const gitText = gitInfo.committed
+      ? config.gitPush
+        ? '，本地 Git 已提交（GitHub 后台自动同步中，无需等待）'
+        : '，本地 Git 已提交'
+      : '';
+    return {
+      httpStatus: 200,
+      body: {
+        ...baseBody,
+        savedToGit: true,
+        catalog: result.catalog,
+        gitCommitted: gitInfo.committed,
+        gitCommitSha: gitInfo.commitSha,
+        gitPushed: gitInfo.pushed,
+        gitPushScheduled: Boolean(config.gitPush && config.gitAutoCommit),
+        published: config.autoBuild,
+        buildMode,
+        release: releaseName,
+        buildDurationMs,
+        warnings,
+        message: `导入 ${result.imported.length} 篇成功${result.skipped.length ? `（另跳过 ${result.skipped.length} 个不合规文件，见 skipped）` : ''}${gitText}。${publishText}。`,
+      },
+    };
+  }
+
   function serveStaticFile(req, res, absPath, mimeType, cacheControl) {
     const stat = fs.statSync(absPath);
     res.statusCode = 200;
@@ -952,6 +1167,35 @@ export function createKbServer(options) {
           return;
         }
 
+        if (req.method === 'POST' && rel === '/api/agent/import') {
+          const ct = String(req.headers['content-type'] || '').toLowerCase();
+          if (!ct.startsWith('application/json')) {
+            sendJson(res, 415, { ok: false, error: 'Content-Type 必须为 application/json' });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          const isDry = payload.dryRun === true;
+          if (!rateAllow(isDry ? `import-dryrun:agent-token:${actor.tokenId}` : `import:agent-token:${actor.tokenId}`, isDry ? 120 : 10, 600_000)) {
+            sendJson(res, 429, { ok: false, error: '导入请求过于频繁，请稍后再试' });
+            return;
+          }
+          try {
+            const outcome = await enqueueSave(() =>
+              performImport(payload, { name: actor.name, openId: actor.openId, subjectHash: actor.subjectHash }),
+            );
+            sendJson(res, outcome.httpStatus, { ...outcome.body, via: 'agent-token' });
+          } catch (error) {
+            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+
         sendJson(res, 404, { ok: false, error: '接口不存在' });
         return;
       }
@@ -1121,6 +1365,38 @@ export function createKbServer(options) {
           }
           const result = validateSavePayloadForKb({ payload, repoRoot: config.repoDir, basePath: base || '/' });
           sendJson(res, 200, result);
+          return;
+        }
+
+        if (req.method === 'POST' && rel === '/api/admin/import') {
+          const err = auth.checkMutationOrigin(req, config.publicOrigin, 'admin', session);
+          if (err) {
+            sendJson(res, 403, { ok: false, error: err });
+            return;
+          }
+          const ct = String(req.headers['content-type'] || '').toLowerCase();
+          if (!ct.startsWith('application/json')) {
+            sendJson(res, 415, { ok: false, error: 'Content-Type 必须为 application/json' });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          const isDry = payload.dryRun === true;
+          if (!rateAllow(isDry ? `import-dryrun:admin:${session?.subjectHash || client.ip}` : `import:admin:${session?.subjectHash || client.ip}`, isDry ? 120 : 10, 600_000)) {
+            sendJson(res, 429, { ok: false, error: '导入请求过于频繁，请稍后再试' });
+            return;
+          }
+          try {
+            const outcome = await enqueueSave(() => performImport(payload, session));
+            sendJson(res, outcome.httpStatus, outcome.body);
+          } catch (error) {
+            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
           return;
         }
 

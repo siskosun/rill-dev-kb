@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { importDirectoryToCatalog } from './import-pages.ts';
 import {
   applySavePayload,
   checkPortalConsistency,
@@ -129,12 +131,42 @@ async function main() {
     return;
   }
 
+  if (command === 'import') {
+    const dryRun = flags['dry-run'] === true || flags['dry-run'] === 'true';
+    const partial = flags.partial === true || flags.partial === 'true';
+    const result = importDirectoryToCatalog({
+      root: flags.root ? path.resolve(String(flags.root)) : projectRoot,
+      groupId: flags.group ? String(flags.group) : undefined,
+      dir: flags.dir ? String(flags.dir) : undefined,
+      partial,
+      dryRun,
+    });
+    if (flags.json) {
+      const { catalog, ...rest } = result;
+      console.log(JSON.stringify(rest, null, 2));
+    } else {
+      console.log(`[portal] ${result.message}`);
+      for (const item of result.imported) console.log(`  + ${item.title} (${item.slug}) -> ${item.route}`);
+      for (const s of result.skipped) console.log(`  ! 跳过 ${s.file}: ${s.reasons.join('；')}`);
+      if (result.errors.length > 0 && result.skipped.length === 0) {
+        for (const e of result.errors) console.error(`[portal] ${e}`);
+      }
+      if (result.writtenFiles.length > 0) console.log(`[portal] 变更文件: ${result.writtenFiles.join(', ')}`);
+    }
+    if (!result.ok) process.exit(1);
+    return;
+  }
+
   console.log(`Rill 知识库目录与外部链接管理 CLI（直接写 Git 源文件）：
   node scripts/portal.mjs list [--json]
   node scripts/portal.mjs add-page --group guide --slug my-doc --title "标题" [--emoji 🚀] [--summary 摘要] [--content "正文MD" | --content-file path.md]（也可 stdin 管道输入）
   node scripts/portal.mjs update-page --slug my-doc [--group guide] [--title ...] [--summary ...] [--content ... | --content-file ...]
   node scripts/portal.mjs add-link --group links --title "Phaser 文档" --url "https://phaser.io" [--emoji 🎮] [--summary 简介]
   node scripts/portal.mjs edit-link --id <linkId> --group links --title "..." --url "https://..."
+  node scripts/portal.mjs import (--group <groupId或名称> | --dir <分组目录>) [--dry-run] [--partial] [--json] [--root 本地仓库路径]
+      批量校验并登记目录下未收录的 .md/.mdx（保留原文件字节、自动同步 catalog 与派生文件、不做 git 操作）。
+      默认整批事务（任一文件失败则全不写），--partial 只导入通过项，--dry-run 只预检不写盘。
+      注意：线上运行中的服务器仓库请勿手工执行写模式 import，请调用 POST /kb/api/agent/import 或 /kb/api/admin/import。
   node scripts/portal.mjs sync     重新由 catalog.json 生成主页 index.mdx 与各目录 _meta.json
   node scripts/portal.mjs check    校验 catalog 与磁盘文件一致（npm run verify 内置执行）`);
 }

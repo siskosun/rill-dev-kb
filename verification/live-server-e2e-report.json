@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 132756,
-        "kbPort": 53865,
-        "proxyPort": 53866
+        "pid": 130488,
+        "kbPort": 55098,
+        "proxyPort": 55099
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:53866/kb/"
+        "finalUrl": "http://127.0.0.1:55099/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:53866/auth/callback"
+        "redirectUri": "http://127.0.0.1:55099/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:53866/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:55099/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:53866/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:55099/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -125,7 +125,7 @@
       "pass": true,
       "detail": {
         "buildMode": "content-only",
-        "buildDurationMs": 5800
+        "buildDurationMs": 5567
       }
     },
     {
@@ -136,14 +136,14 @@
       "name": "本地提交已立即 commit 且无需等待远端 push 即可返回",
       "pass": true,
       "detail": {
-        "headAfter1": "a035ba4e"
+        "headAfter1": "314ed432"
       }
     },
     {
       "name": "后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐",
       "pass": true,
       "detail": {
-        "remoteHeadAfter1": "a035ba4e"
+        "remoteHeadAfter1": "314ed432"
       }
     },
     {
@@ -174,8 +174,8 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225033410-29b3c8",
-          "20261225033419-f65740",
+          "20261225054117-f0f96a",
+          "20261225054129-6b5b01",
           "initial"
         ]
       }
@@ -220,7 +220,7 @@
         "status": 200,
         "via": "agent-token",
         "buildMode": "content-only",
-        "buildDurationMs": 5176
+        "buildDurationMs": 5291
       }
     },
     {

@@ -261,6 +261,17 @@ export function renderGroupMetaJson(group: PortalGroup): string {
   return `${JSON.stringify(slugs, null, 2)}\n`;
 }
 
+export const HOME_GROUP_PREVIEW_LIMIT = 6;
+export const HOME_GROUP_FULL_MAX_ITEMS = 8;
+
+export function shouldLimitHomeGroup(catalog: PortalCatalog, group: PortalGroup): boolean {
+  if (group.items.length === 0) return false;
+  const hasChildDir = Boolean(
+    group.dir && catalog.groups.some((other) => other.id !== group.id && other.dir && other.dir.startsWith(`${group.dir}/`)),
+  );
+  return hasChildDir || group.items.length > HOME_GROUP_FULL_MAX_ITEMS;
+}
+
 export function renderPortalIndexMdx(catalog: PortalCatalog): string {
   const lines = [
     '---',
@@ -275,10 +286,28 @@ export function renderPortalIndexMdx(catalog: PortalCatalog): string {
   ];
   for (const group of catalog.groups) {
     if (group.showOnHome === false || group.items.length === 0) continue;
-    lines.push(`## ${group.title}`, '', `<PortalGroupGrid groupId="${group.id}" />`, '');
+    const tag = shouldLimitHomeGroup(catalog, group)
+      ? `<PortalGroupGrid groupId="${group.id}" limit={${HOME_GROUP_PREVIEW_LIMIT}} />`
+      : `<PortalGroupGrid groupId="${group.id}" />`;
+    lines.push(`## ${group.title}`, '', tag, '');
   }
   lines.push('## API 参考', '', '<PortalApiSummary />', '');
   return lines.join('\n');
+}
+
+export function paginateItems<T>(items: readonly T[], pageIndex: number, pageSize = 50) {
+  const size = Math.max(1, Math.floor(pageSize) || 1);
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / size));
+  const safeIndex = Math.min(Math.max(0, Math.floor(pageIndex) || 0), totalPages - 1);
+  const start = safeIndex * size;
+  return {
+    pageItems: items.slice(start, start + size) as T[],
+    pageIndex: safeIndex,
+    totalPages,
+    totalItems,
+    pageSize: size,
+  };
 }
 
 export interface GeneratedFileEntry {

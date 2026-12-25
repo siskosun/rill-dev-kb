@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from '@rspress/core/theme';
 import catalogJson from '../../portal/catalog.json';
 import { formatRelativeUpdate, type PortalCatalog, type PortalItem } from '../../theme/portal-shared.ts';
@@ -74,15 +75,34 @@ function safeHostname(url: string): string {
   }
 }
 
-export function PortalGroupGrid({ groupId }: { groupId: string }) {
+export function PortalGroupGrid({ groupId, limit }: { groupId: string; limit?: number }) {
+  const [expanded, setExpanded] = useState(false);
   const group = getCatalog().groups.find((g) => g.id === groupId);
   if (!group || group.items.length === 0) return null;
+  const hasLimit = typeof limit === 'number' && limit > 0 && group.items.length > limit;
+  const visibleItems = hasLimit && !expanded ? group.items.slice(0, limit) : group.items;
   return (
-    <ul className="rill-card-grid" aria-label={`${group.title} 条目列表`}>
-      {group.items.map((item) => (
-        <EntryCard key={item.type === 'link' ? item.id : item.slug} item={item} />
-      ))}
-    </ul>
+    <div className="rill-group-block">
+      <ul className="rill-card-grid" aria-label={`${group.title} 条目列表`}>
+        {visibleItems.map((item) => (
+          <EntryCard key={item.type === 'link' ? item.id : item.slug} item={item} />
+        ))}
+      </ul>
+      {hasLimit ? (
+        <div className="rill-group-more-wrap">
+          <button
+            type="button"
+            className="rill-group-more"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded
+              ? '收起列表 ↑'
+              : `查看全部 ${group.items.length} 篇（展开剩余 ${group.items.length - (limit as number)} 篇）→`}
+          </button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

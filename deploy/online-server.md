@@ -81,6 +81,7 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 | GET | `/kb/api/agent/me` | 校验令牌并返回归属管理员姓名与过期时间（不返回 open_id） |
 | GET | `/kb/api/agent/page?group=<groupId>&slug=<slug>` | 从服务器仓库源文件读取该页 Markdown 正文供编辑器回填 |
 | POST | `/kb/api/agent/save` | Body 与 `/kb/api/admin/save` 完全相同（`kind: 'page'/'link'` 等）。前台串行写源文件 + 本地 commit（作者名为令牌归属管理员姓名）+ 构建并原子切换 `current` 后立即返回；`git pull --rebase` + `push` 由后台防抖任务在同一串行队列中自动完成。返回 `published: true, gitPushScheduled: true, gitPushed: false` 属正常异步状态，切勿重复保存 |
+| POST | `/kb/api/agent/import` | 批量校验并登记目录下未收录的 `.md`/`.mdx`（Body `{ groupId 或 dir, partial?, dryRun? }`，`dryRun: true` 毫秒级只读预检）。详见下方「2C. 批量导入接口」 |
 
 另外：持有效编辑令牌也可像只读 token 一样通过 `Authorization: Bearer <令牌>` 读取线上 `.md` / `llms.txt` 等静态 GET 文件。管理员还可用 `GET /kb/api/admin/status` 查看最近一次发布模式（`lastPublish.buildMode` 为 `content-only` 或 `full`）、构建耗时和后台 Git 同步状态（`gitSync.state`：`idle/scheduled/running/ok/error`）。
 
@@ -103,6 +104,20 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
   - 上传会在现有 `enqueueSave` 串行队列里立即写盘并单独 `git add <该文件>` → commit → push（**不立即构建**），返回 `attachment.markdownSnippet` 和 `publicUrl`。把 `markdownSnippet` 放进正文后再调一次保存接口，即可附件与页面**只花一次构建一起上线**，且仓库工作区不会遗留未提交孤儿文件。
 - **秒级预检接口**（`/api/admin/validate` 或 `/api/agent/validate`，Body 与 save 相同，JSON）：只读校验分组、slug、标题摘要长度、URL 协议、正文非代码区内部链接对应的页面路由或已上传附件是否存在，秒级返回 `{ ok, valid, errors, warnings, suggestedUrl }`（HTTP 200，不用 `buildLogTail` 试错；`url` 混杂文字时 `suggestedUrl` 给出提取出的建议 URL）。不发起外网请求，因此保持秒级。
 - **Caddy 配套要求**：`route` 块内普通 `@kbPath` 的 `request_body` 上限为 `2097152`（2MB），紧接其后有 `@kbUploadPath path /kb/api/admin/upload /kb/api/agent/upload` 的 `request_body` 上限 `23068672`（22MB，略大于 Node 的 20MB 上限以便超限由 Node 返回中文 JSON 413）。
+
+## 2C. 批量导入接口（大量文件已落盘后的校验式登记）
+
+当一批 `.md`/`.mdx` 文件已经写入目标分组目录（如 `/opt/rill-dev-kb/repo/docs/v1/venus/`），需要登记进 `portal/catalog.json` 并上线时，**必须走服务端导入接口**，不要在服务器上手工跑写模式 `node scripts/portal.mjs import`：
+
+- **入口**：
+  - `POST /kb/api/agent/import`：Agent 写令牌 `Authorization: Bearer <rkb_pat_...>`（旧只读 `KB_AGENT_API_TOKEN` 返回 401）。
+  - `POST /kb/api/admin/import`：飞书管理员会话 Cookie + `Origin` + `X-Wanba: admin` + `X-Wanba-CSRF`；Bearer 令牌调此接口返回 401，普通员工/非管理员 403。
+  - Body 为 JSON（`Content-Type: application/json`，受普通 `/kb` 2MB 请求体上限约束，远够用）：`groupId`（分组 id 或名称）或 `dir`（分组目录如 `venus` / `venus/market`）二选一；`dryRun`（默认 `false`）；`partial`（默认 `false` 整批事务）。
+- **执行语义**：
+  - `dryRun: true`：只读预检，不写 catalog、不 commit、不构建，HTTP 200 返回 `imported`（本次可导入清单）与 `skipped`（逐文件 `reasons`）。该预检有独立限速桶（120 次/10 分钟）。
+  - 正式调用：在服务端 `enqueueSave` 串行队列内执行（与网页保存、后台 Git `pull --rebase`/`push` 严格串行）。默认整批事务：只要有一个候选文件不合规（slug/双文件/跨组冲突/Venus 元信息、主题重复或已合并格式错误等），直接返回 **HTTP 400 且 catalog 零写入、不触发构建**，并附 `skipped` 明细。基线已有非导入可修复漂移（如已登记页缺源文件）同样拒绝。
+  - 正式导入通过后：不改动原 `.md`/`.mdx` 字节，仅写 `catalog.json` 与派生文件 → 本地 `git add -- portal docs` + 白名单检查后 commit → 构建（全部 `.md` 且已有 demo/API 产物走 `content-only` 快路径，含 `.mdx` 走完整流水线；限速 10 次/10 分钟）→ 成功后原子切换 `current` release 并调度后台 Git 推送，返回 `published: true, gitPushScheduled: true, gitPushed: false`。若目录无新文件（`noop: true`）则不构建直接返回 200。
+- **运维同步 Git 到服务器后**：若线上代码更新需 `git pull`，仍遵守第 5 节运维纪律（先停服务或确认 `gitSync.running === false` 且无保存/导入进行中，拉取后执行 `publish-release.mjs` 并重启 `rill-dev-kb.service`）。
 
 ## 3. 主机目录与文件权限
 

@@ -201,7 +201,7 @@ try {
   assert(homeText.includes('巴吉度知识库') && !homeText.includes('Rill 开发知识库'), '页面可见站名已改为巴吉度知识库且无旧站名残留');
 
   const guideSidebarInfo = await page.evaluate(() => {
-    const links = [...document.querySelectorAll('a.rp-sidebar-item')];
+    const links = [...document.querySelectorAll('a.rp-sidebar-item:not(.rp-sidebar-group)')];
     const hrefs = links.map((a) => new URL(a.href, location.href).pathname);
     const guideIdxs = hrefs
       .map((h, i) => (h.includes('/guide/') && !h.endsWith('/guide/') ? i : -1))
@@ -221,6 +221,34 @@ try {
     guideSidebarInfo.fw === 'bold' || parseInt(guideSidebarInfo.fw, 10) >= 600 || guideSidebarInfo.childFw === 'bold' || parseInt(guideSidebarInfo.childFw, 10) >= 600,
     '侧边栏「置顶文档」字体已加粗',
     { fw: guideSidebarInfo.fw, childFw: guideSidebarInfo.childFw },
+  );
+
+  const venusTreeInfo = await page.evaluate(() => {
+    const topHeaders = [...document.querySelectorAll('a.rp-sidebar-group[data-depth="0"]')];
+    const venusHead = topHeaders.find((a) => a.textContent.includes('Venus 工作室'));
+    if (!venusHead) return { found: false };
+    const body = venusHead.nextElementSibling;
+    const childMarketHeaders = body
+      ? [...body.querySelectorAll('a.rp-sidebar-group')].filter((el) => el.textContent.includes('市场分析'))
+      : [];
+    const topLevelMarket = topHeaders.some((a) => a.textContent.includes('市场分析'));
+    return {
+      found: true,
+      href: new URL(venusHead.href, location.href).pathname,
+      collapsedRows: body ? body.style.gridTemplateRows : '',
+      childCount: childMarketHeaders.length,
+      topLevelMarket,
+    };
+  });
+  assert(
+    venusTreeInfo.found && venusTreeInfo.href.endsWith('/venus/venus-home') && venusTreeInfo.childCount >= 1 && !venusTreeInfo.topLevelMarket,
+    'Venus 工作室组标题链接到入口页、市场分析嵌套为其子组且不再出现在顶层',
+    venusTreeInfo,
+  );
+  assert(
+    venusTreeInfo.collapsedRows === '0fr',
+    '含子目录的 Venus 组默认折叠（grid-template-rows 为 0fr）',
+    { collapsedRows: venusTreeInfo.collapsedRows },
   );
 
   await page.goto(`${BASE}/guide/pinned-docs`, { waitUntil: 'networkidle' });

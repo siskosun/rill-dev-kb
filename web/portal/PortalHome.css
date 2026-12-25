@@ -160,6 +160,29 @@
   margin-left: auto;
 }
 
+.rill-group-more-wrap {
+  margin: -6px 0 20px;
+}
+
+.rill-group-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--rp-c-divider, #d8dee9);
+  background: var(--rp-c-bg-soft, #f8fafc);
+  color: var(--rp-c-text-2, #475569);
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rill-group-more:hover {
+  border-color: #94a3b8;
+  color: var(--rp-c-text-1, #111827);
+}
+
 .rill-api-banner {
   display: flex;
   flex-wrap: wrap;
