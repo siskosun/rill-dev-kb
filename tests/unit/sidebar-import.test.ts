@@ -68,7 +68,10 @@ test('侧边栏按 dir 前缀自动父子嵌套：Venus 市场分析归入子组
   const marketChild = venus.items.filter(isGroup).find((g) => g.text.includes('市场分析'))!;
   assert.ok(marketChild, 'venus 组内应含市场分析子组');
   assert.equal(marketChild.link, '/venus/market/venus-market-home');
-  assert.equal(marketChild.items.length, 1);
+  const marketPages = realCatalog.groups.find((group) => group.dir === 'venus/market')!.items
+    .filter((item): item is PortalPageItem => item.type === 'page');
+  assert.deepEqual(marketChild.items.map((item) => item.link), marketPages.map((item) => item.route),
+    '市场分析子组应包含目录登记的全部页面，并保持顺序');
 
   const guide = tree.find((g) => g.text.includes('开发指南'))!;
   assert.equal(guide.collapsed, false, '7 篇且无子目录的开发指南保持展开');
