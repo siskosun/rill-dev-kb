@@ -51,8 +51,8 @@ export function writeCatalogAndDerived(nextCatalog: PortalCatalog, root = projec
 
 export function resolvePageSourceAbsPath(root: string, relFile: string): string {
   const normalized = relFile.replace(/\\/g, '/');
-  if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\.mdx?$/.test(normalized)) {
-    throw new Error(`非法的页面相对路径（须为 分组目录/页面名.md 形式）: ${relFile}`);
+  if (!/^(?:[a-z0-9][a-z0-9-]*|venus\/market)\/[a-z0-9][a-z0-9-]*\.mdx?$/.test(normalized)) {
+    throw new Error(`非法的页面相对路径（须为 分组目录/页面名.md 或 venus/market/页面名.md 形式）: ${relFile}`);
   }
   const docsRoot = path.resolve(root, 'docs', 'v1') + path.sep;
   const abs = path.resolve(root, 'docs', 'v1', normalized);

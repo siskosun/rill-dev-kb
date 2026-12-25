@@ -152,7 +152,8 @@ export default function AgentTokenPanel({ basePrefix, csrfToken }: AgentTokenPan
       '   添加外部链接：同一接口，Body 改为 {"kind":"link","groupId":"links","title":"链接名称","url":"https://...","emoji":"🔗","summary":"摘要"}',
       '',
       '注意事项：',
-      '- 保存接口本身会自动写源文件、以我的名义提交 Git 并推送、构建发布（约 20～40 秒），一次想清楚再保存。',
+      '- 保存接口会自动写入源文件并本地提交（以我的名义）、走快速构建并立即切换线上版本（正文/外链通常约 5～10 秒），GitHub 由后台防抖自动同步。',
+      '- 返回里 gitPushed 为 false 且 gitPushScheduled 为 true 是正常异步模式：表示线上已发布、Git 正在后台自动同步，不要因此重复调用保存；若需确认推送完成可稍后调用 GET 网页状态或拉取远端。',
       '- 返回 JSON 中 ok=true 且 published=true 表示已上线；构建失败时 published=false 且线上仍为旧版本。',
       '- 如果返回 401，说明令牌已过期、被吊销或对应管理员已被移出名单，请让用户在管理后台重新生成。',
     ].join('\n');

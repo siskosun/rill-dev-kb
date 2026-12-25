@@ -143,7 +143,7 @@ export default function AdminApp() {
     if (nextLive.isAdmin) {
       setStatusTone('ok');
       setStatusMsg(
-        `飞书管理员已登录（${nextLive.userName}）：保存后自动写入仓库、提交并推送 GitHub，随后自动构建并切换线上版本（实测约 20～40 秒，期间无需重启服务）。`,
+        `飞书管理员已登录（${nextLive.userName}）：正文/外链保存走快速构建，几秒即可发布上线；GitHub 在后台自动同步，无需等待（改代码/组件时才走完整构建）。`,
       );
       const adminApi = `${basePrefix}/api/admin/portal`;
       void fetch(adminApi, {
@@ -1229,7 +1229,7 @@ function EditorModal({ seed, catalog, liveMode = false, basePrefix = '', csrfTok
       <div className="rill-dialog__foot">
           <span className="rill-field__hint">
             {liveMode
-              ? '保存后写入 Git 源文件并提交，随后自动构建并切换线上版本（构建期间按钮锁定，请勿重复提交）。'
+              ? '保存后自动构建并切换线上版本，GitHub 在后台自动同步（保存按钮在上线前锁定，请勿重复点击）。'
               : '保存后写入 Git 源文件（或按当前模式导出），不写入浏览器临时缓存。'}
           </span>
           <div className="rill-dialog__foot-btns">

@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 131092,
-        "kbPort": 53405,
-        "proxyPort": 53406
+        "pid": 132756,
+        "kbPort": 53865,
+        "proxyPort": 53866
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:53406/kb/"
+        "finalUrl": "http://127.0.0.1:53866/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:53406/auth/callback"
+        "redirectUri": "http://127.0.0.1:53866/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:53406/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:53866/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:53406/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:53866/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -117,14 +117,33 @@
       "pass": true
     },
     {
-      "name": "网页提示源文件已提交并推送到远端 Git 且已自动发布",
+      "name": "网页提示已发布上线且 GitHub 在后台自动同步（无需等待）",
       "pass": true
     },
     {
-      "name": "本地提交已 commit 且成功 push 到 origin/main",
+      "name": "正文页保存走 content-only 快路径构建（跳过 tsc / demo 重打包 / TypeDoc）",
       "pass": true,
       "detail": {
-        "headAfter1": "1017a791"
+        "buildMode": "content-only",
+        "buildDurationMs": 5800
+      }
+    },
+    {
+      "name": "快路径构建的新 release 完整复用了 API 文档与 demo 静态产物",
+      "pass": true
+    },
+    {
+      "name": "本地提交已立即 commit 且无需等待远端 push 即可返回",
+      "pass": true,
+      "detail": {
+        "headAfter1": "a035ba4e"
+      }
+    },
+    {
+      "name": "后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐",
+      "pass": true,
+      "detail": {
+        "remoteHeadAfter1": "a035ba4e"
       }
     },
     {
@@ -155,8 +174,8 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225023152-f679b0",
-          "20261225023208-64b1a2",
+          "20261225033410-29b3c8",
+          "20261225033419-f65740",
           "initial"
         ]
       }
@@ -195,17 +214,21 @@
       }
     },
     {
-      "name": "Agent 令牌独立保存成功：自动提交（作者为该管理员）、推送并构建发布",
+      "name": "Agent 令牌独立保存成功：作者为该管理员、立即构建发布上线并触发后台 Git 同步",
       "pass": true,
       "detail": {
         "status": 200,
         "via": "agent-token",
-        "published": true,
-        "authorOfTokenCommit": "管理员张三"
+        "buildMode": "content-only",
+        "buildDurationMs": 5176
       }
     },
     {
       "name": "令牌保存后线上页面无需重启即包含新内容（连页面 .md 也能用同一令牌读取）",
+      "pass": true
+    },
+    {
+      "name": "令牌保存的提交也在后台自动推送到远端 Git",
       "pass": true
     },
     {

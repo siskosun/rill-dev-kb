@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { applySavePayload, checkPortalConsistency, writeCatalogAndDerived } from '../../scripts/portal-store.ts';
+import { applySavePayload, checkPortalConsistency, writeCatalogAndDerived, resolvePageSourceAbsPath } from '../../scripts/portal-store.ts';
 import { validateSavePayloadForKb } from '../../server/validate-content.ts';
 import type { PortalCatalog } from '../../theme/portal-shared.ts';
 
@@ -12,6 +12,7 @@ const seed: PortalCatalog = {
   groups: [
     { id: 'guide', title: '指南', icon: '📄', dir: 'guide', showOnHome: true, items: [] },
     { id: 'venus', title: 'Venus 工作室', icon: '📚', dir: 'venus', showOnHome: true, items: [] },
+    { id: 'venus-market', title: '市场分析', icon: '📊', dir: 'venus/market', showOnHome: false, items: [] },
   ],
 };
 const body = (topic: string, state = '现行', extra = '') =>
@@ -105,4 +106,23 @@ test('合并入口必须删去旧正文并更新摘要，直接改源文件也�
   assert.ok(checkPortalConsistency(root).some((e) => e.includes('不保留旧正文')));
   fs.writeFileSync(oldFile, clean.replace('description: "' + mergedSummary + '"', 'description: "旧推荐"'));
   assert.ok(checkPortalConsistency(root).some((e) => e.includes('合并页摘要')));
+});
+
+test('市场分析使用真实子目录，按产品、渠道、时期保存且不能跨分组误写', (t) => {
+  const root = fixture(t);
+  const report = (slug: string, title: string, topic: string) =>
+    payload(slug, title, `- 类型：市场分析\n- 主题：${topic}\n- 状态：现行\n- 来源：虚构测试\n\n测试投放分析。`, 'venus-market');
+  const first = report('venus-market-demo-202611', '示例产品十一月投放', '示例产品/渠道甲/2026-11/投放效果');
+  assert.equal(validate(root, first).valid, true);
+  assert.equal(applySavePayload(first, root).route, '/venus/market/venus-market-demo-202611');
+  assert.ok(fs.existsSync(path.join(root, 'docs/v1/venus/market/venus-market-demo-202611.md')));
+  const second = report('venus-market-demo-202612', '示例产品十二月投放', '示例产品/渠道甲/2026-12/投放效果');
+  assert.equal(validate(root, second).valid, true);
+  applySavePayload(second, root);
+  const priorDuplicate = { ...first, slug: 'venus-market-duplicate', title: '重复十一月' };
+  assert.equal(validate(root, priorDuplicate).valid, false);
+  assert.throws(() => applySavePayload(priorDuplicate, root), /重复主题/);
+  assert.throws(() => applySavePayload({ ...first, groupId: 'venus' }, root), /Venus/);
+  assert.throws(() => resolvePageSourceAbsPath(root, 'venus/market/../../outside.md'), /非法/);
+  assert.deepEqual(checkPortalConsistency(root), []);
 });

@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 40 个单元测试（组件、门户/站点配置、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
+npm test                 # 42 个单元测试（组件、门户/站点配置、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
 npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 ```
 
@@ -34,7 +34,7 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 
 - **AI Agent**：通过 `node scripts/portal.mjs` CLI（`list` / `add-page` / `update-page` / `add-link` / `edit-link` / `sync` / `check`）和 `rill-kb-edit` Skill 直接修改源文件。详情见仓库内指南页 `/guide/editing`。
 - **管理员网页编辑**：访问 `/admin`（左侧黑底激活菜单 + 目录表格 + 搜索/分组筛选 + 原生 `<dialog>` 编辑弹窗）。页面挂载时请求同源 `/api/auth/session`（不带 `Accept: application/json`，因此静态预览不会触发 404），按返回 `mode` 自动选择模式：
-  1. **飞书在线管理模式（`live`，生产默认）**：部署了 `npm run start:kb`（`server/kb-server.mjs`）时启用。仅 `ADMIN_FEISHU_IDS` 内且满足内网、非手机、`PC_IPS`、`ADMIN_IPS` 规则的飞书管理员可编辑（规则与试玩台完全一致，普通员工/手机端/非 PC 网段只读且后端强制 403）。保存后后端串行写源文件 → `git commit`/`git push` → 自动构建并原子切换 `current` symlink 发布，**无需重启进程**。
+  1. **飞书在线管理模式（`live`，生产默认）**：部署了 `npm run start:kb`（`server/kb-server.mjs`）时启用。仅 `ADMIN_FEISHU_IDS` 内且满足内网、非手机、`PC_IPS`、`ADMIN_IPS` 规则的飞书管理员可编辑（规则与试玩台完全一致，普通员工/手机端/非 PC 网段只读且后端强制 403）。保存后后端串行写源文件 → 本地 `git commit` → 构建并原子切换 `current` symlink 发布（纯 `.md` 正文或外链走 `content-only` 快路径：跳过 `tsc`/demo 重打包/TypeDoc、复用已有产物，通常 5～10 秒即上线；`.mdx` 或缺少已有产物时自动走完整流水线），GitHub `pull --rebase` + `push` 由后台防抖合并同步，**无需重启进程也不阻塞网页保存**。
   2. **本地写入桥模式**（`npm run edit:dev` 或 `edit:bridge`）：保存直写本机 `portal/catalog.json` 与 `docs/v1/` 源文件并自动同步派生文件；本地 dev 监听重启自动刷新侧边栏与主页。
   3. **File System Access 模式**（桌面 Chrome/Edge 选本地仓库文件夹）：浏览器直接把源文件写入所选目录，无需桥。
   4. **导出文件模式**（纯静态托管站默认）：生成 `.md` / `portal/catalog.json` 等文件供下载并按路径放回仓库，绝不拿浏览器临时状态冒充已保存上线。
@@ -101,6 +101,6 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
 - `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，38 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
-- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，48 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 + 本地 bare Git 远端 + 真实 Chrome 与真实构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、Agent 编辑令牌的生成/独立保存/吊销、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
+- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，52 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 + 本地 bare Git 远端 + 真实 Chrome 与真实构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
 
 两套脚本都可用环境变量 `PLAYWRIGHT_CORE_PATH` 或本地临时安装的 `playwright-core` 驱动本机 Chrome/Edge（路径用 `CHROME_PATH` 覆盖）。截图 `*.png` 输出在 `verification/`（gitignore，可随时用脚本重新生成）。

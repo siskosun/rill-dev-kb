@@ -320,6 +320,24 @@ function createFixedWindowLimiter(now) {
   };
 }
 
+export function shouldUseContentBuild(savedResult, repoDir, enabled = true) {
+  if (!enabled || !savedResult) return false;
+  const kind = savedResult.kind;
+  const file = savedResult.item && typeof savedResult.item.file === 'string' ? savedResult.item.file : '';
+  const isPlainMdPage = kind === 'page' && file.endsWith('.md') && !file.startsWith('public/');
+  const kindAllowed = kind === 'link' || isPlainMdPage;
+  if (!kindAllowed) return false;
+  const demosDir = path.join(repoDir, 'docs', 'public', 'demos');
+  const apiDir = path.join(repoDir, 'docs', 'v1', 'api');
+  try {
+    if (!fs.statSync(demosDir).isDirectory() || fs.readdirSync(demosDir).length === 0) return false;
+    if (!fs.statSync(apiDir).isDirectory() || fs.readdirSync(apiDir).length === 0) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 export function createKbServer(options) {
   const config = options.config || loadKbConfig(process.env);
   const auth = options.auth || createAuthService(config, { fetchImpl: options.fetchImpl, now: options.now });
@@ -341,6 +359,16 @@ export function createKbServer(options) {
 
   let saveChain = Promise.resolve();
   let lastPublish = null;
+  const gitSyncState = {
+    pending: false,
+    running: false,
+    state: config.gitPush ? 'idle' : 'disabled',
+    lastSyncAt: null,
+    lastError: '',
+    lastSyncedSha: '',
+  };
+  let gitSyncTimer = null;
+  let gitSyncFailures = 0;
   const stateFile = path.join(config.dataDir, 'publish-state.json');
   try {
     if (fs.existsSync(stateFile)) lastPublish = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
@@ -357,6 +385,84 @@ export function createKbServer(options) {
     return next;
   };
 
+  function armGitSyncTimer(delayMs) {
+    if (gitSyncTimer) clearTimeout(gitSyncTimer);
+    gitSyncTimer = setTimeout(() => {
+      gitSyncTimer = null;
+      triggerGitSync();
+    }, Math.max(0, delayMs));
+    if (typeof gitSyncTimer.unref === 'function') gitSyncTimer.unref();
+  }
+
+  function scheduleGitSync() {
+    if (!config.gitPush || !config.gitAutoCommit) return;
+    gitSyncState.pending = true;
+    if (gitSyncState.state !== 'running') gitSyncState.state = 'scheduled';
+    armGitSyncTimer(config.gitSyncDebounceMs);
+  }
+
+  async function runGitSyncOnce() {
+    const gitIdentity = {
+      GIT_AUTHOR_NAME: 'Rill KB Web Editor',
+      GIT_COMMITTER_NAME: 'Rill KB Web Editor',
+      GIT_AUTHOR_EMAIL: 'kb-editor@rill-dev-kb.local',
+      GIT_COMMITTER_EMAIL: 'kb-editor@rill-dev-kb.local',
+    };
+    try {
+      await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
+    } catch (e1) {
+      await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
+      return { ok: false, error: e1 instanceof Error ? e1.message : String(e1) };
+    }
+    try {
+      await runGit(['push', 'origin', config.gitBranch], gitIdentity);
+    } catch (e2) {
+      try {
+        await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
+        await runGit(['push', 'origin', config.gitBranch], gitIdentity);
+      } catch (e3) {
+        await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
+        return { ok: false, error: e3 instanceof Error ? e3.message : String(e3) };
+      }
+    }
+    const headSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
+    return { ok: true, headSha };
+  }
+
+  function triggerGitSync() {
+    if (gitSyncState.running || !gitSyncState.pending) return;
+    gitSyncState.running = true;
+    gitSyncState.pending = false;
+    gitSyncState.state = 'running';
+    enqueueSave(runGitSyncOnce)
+      .then((res) => {
+        gitSyncState.running = false;
+        gitSyncState.lastSyncAt = new Date().toISOString();
+        if (res.ok) {
+          gitSyncFailures = 0;
+          gitSyncState.state = 'ok';
+          gitSyncState.lastError = '';
+          gitSyncState.lastSyncedSha = res.headSha;
+        } else {
+          gitSyncFailures += 1;
+          gitSyncState.state = 'error';
+          gitSyncState.lastError = String(res.error || 'Git 后台同步失败').slice(0, 400);
+          if (gitSyncFailures <= 3) {
+            gitSyncState.pending = true;
+            armGitSyncTimer(Math.min(120000, 15000 * gitSyncFailures));
+          }
+        }
+        if (gitSyncState.pending && !gitSyncTimer) {
+          armGitSyncTimer(config.gitSyncDebounceMs);
+        }
+      })
+      .catch((err) => {
+        gitSyncState.running = false;
+        gitSyncState.state = 'error';
+        gitSyncState.lastError = String(err?.message || err).slice(0, 400);
+      });
+  }
+
   async function runGit(args, extraEnv = {}) {
     const env = {
       ...process.env,
@@ -367,7 +473,7 @@ export function createKbServer(options) {
     const res = await runChild(config.gitBin, fullArgs, {
       cwd: config.repoDir,
       env,
-      timeoutMs: 120_000,
+      timeoutMs: 45_000,
     });
     if (res.code !== 0) {
       throw new Error(`git ${args[0]} 失败（退出码 ${res.code}）：${tailText(res.stderr || res.stdout, 800)}`);
@@ -402,22 +508,7 @@ export function createKbServer(options) {
       gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
     }
     if (config.gitPush && gitInfo.committed) {
-      const trySyncPush = async () => {
-        await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
-        await runGit(['push', 'origin', config.gitBranch], gitIdentity);
-      };
-      try {
-        await trySyncPush();
-        gitInfo.pushed = true;
-      } catch (err1) {
-        await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
-        try {
-          await trySyncPush();
-          gitInfo.pushed = true;
-        } catch (err2) {
-          warnings.push(`附件已提交本地 Git，推送远端未完成：${err2 instanceof Error ? err2.message : String(err2)}`);
-        }
-      }
+      scheduleGitSync();
     }
     return { ...gitInfo, warnings };
   }
@@ -453,7 +544,7 @@ export function createKbServer(options) {
         gitCommitted: gitRes.committed,
         gitPushed: gitRes.pushed,
         warnings: gitRes.warnings,
-        message: `附件已写入仓库${gitRes.committed ? '并提交 Git' : ''}${gitRes.pushed ? '并推送远端' : ''}。将 markdownSnippet 加入正文后调用保存接口，会随页面一次构建发布上线。`,
+        message: `附件已写入仓库${gitRes.committed ? '并在本地提交 Git' : ''}${config.gitPush ? '（GitHub 后台自动同步）' : ''}。将 markdownSnippet 加入正文后调用保存接口，会随页面一次构建发布上线。`,
       });
     } catch (error) {
       sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
@@ -504,33 +595,16 @@ export function createKbServer(options) {
         gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
       }
 
-      if (config.gitPush && hasStagedChanges) {
-        const trySyncPush = async () => {
-          await runGit(['pull', '--rebase', 'origin', config.gitBranch], gitIdentity);
-          await runGit(['push', 'origin', config.gitBranch], gitIdentity);
-        };
-        try {
-          await trySyncPush();
-          gitInfo.pushed = true;
-        } catch (err1) {
-          await runGit(['rebase', '--abort'], gitIdentity).catch(() => {});
-          try {
-            await trySyncPush();
-            gitInfo.pushed = true;
-          } catch (err2) {
-            warnings.push(`GitHub 推送未完成（本地已保存${gitInfo.committed ? '并提交' : ''}）：${err2 instanceof Error ? err2.message : String(err2)}`);
-            gitInfo.pushed = false;
-          }
-        }
-        gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
-      }
+      gitInfo.commitSha = (await runGit(['rev-parse', 'HEAD'], gitIdentity)).stdout.trim();
     } else if (config.gitAutoCommit && !hasGitDir) {
       warnings.push('仓库目录尚无 .git，已写入源文件但未执行 git commit');
     }
 
     let releaseName = '';
     let buildDurationMs = 0;
+    let buildMode = 'none';
     if (config.autoBuild) {
+      buildMode = shouldUseContentBuild(saved, config.repoDir, config.fastContentBuild) ? 'content-only' : 'full';
       const buildEnv = {
         ...process.env,
         PATH: `${path.dirname(config.nodeBin)}${path.delimiter}${process.env.PATH || ''}`,
@@ -538,7 +612,9 @@ export function createKbServer(options) {
         RSPRESS_PERSISTENT_CACHE: 'false',
         NODE_OPTIONS: '--max-old-space-size=1024',
       };
-      const build = await runChild(config.nodeBin, [path.join(config.repoDir, 'scripts', 'run-build.mjs')], {
+      const buildArgs = [path.join(config.repoDir, 'scripts', 'run-build.mjs')];
+      if (buildMode === 'content-only') buildArgs.push('--content-only');
+      const build = await runChild(config.nodeBin, buildArgs, {
         cwd: config.repoDir,
         env: buildEnv,
         timeoutMs: config.buildTimeoutMs,
@@ -563,6 +639,7 @@ export function createKbServer(options) {
             gitCommitted: gitInfo.committed,
             gitPushed: gitInfo.pushed,
             published: false,
+            buildMode,
             item: saved.item,
             route: saved.route,
             writtenFiles: saved.writtenFiles,
@@ -594,6 +671,7 @@ export function createKbServer(options) {
         by: session?.name || 'Agent',
         gitCommitSha: gitInfo.commitSha,
         gitPushed: gitInfo.pushed,
+        buildMode,
         buildDurationMs,
       };
       try {
@@ -603,15 +681,16 @@ export function createKbServer(options) {
       }
     }
 
+    if (config.gitPush && config.gitAutoCommit) scheduleGitSync();
+
+    const secs = (buildDurationMs / 1000).toFixed(1);
     const publishText = config.autoBuild
-      ? `已自动构建并发布新版本（release ${releaseName}，无需重启服务）`
+      ? `已自动构建并发布上线（${buildMode === 'content-only' ? '内容快速构建' : '完整构建'} ${secs} 秒，release ${releaseName}，无需重启服务）`
       : '已写入源文件（当前配置未开启自动构建发布）';
     const gitText = gitInfo.committed
-      ? gitInfo.pushed
-        ? `，已提交并推送到远端 Git 仓库（${gitInfo.commitSha.slice(0, 8)}）`
-        : config.gitPush
-          ? '，已提交到本机 Git（推送 GitHub 未完成，详见提示）'
-          : '，已提交到本机 Git'
+      ? config.gitPush
+        ? '，本地 Git 已提交（GitHub 后台自动同步中，无需等待）'
+        : '，本地 Git 已提交'
       : '';
     return {
       httpStatus: 200,
@@ -622,7 +701,9 @@ export function createKbServer(options) {
         gitCommitted: gitInfo.committed,
         gitCommitSha: gitInfo.commitSha,
         gitPushed: gitInfo.pushed,
+        gitPushScheduled: Boolean(config.gitPush && config.gitAutoCommit),
         published: config.autoBuild,
+        buildMode,
         release: releaseName,
         buildDurationMs,
         warnings,
@@ -931,6 +1012,7 @@ export function createKbServer(options) {
               }
             })(),
             lastPublish,
+            gitSync: { ...gitSyncState },
             uptimeSeconds: Math.floor(process.uptime()),
           });
           return;
@@ -1194,7 +1276,7 @@ export function createKbServer(options) {
   server.headersTimeout = 60_000;
   server.keepAliveTimeout = 65_000;
 
-  return { server, config, auth, agentTokens };
+  return { server, config, auth, agentTokens, gitSyncState, scheduleGitSync };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

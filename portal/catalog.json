@@ -88,7 +88,7 @@
           "emoji": "📝",
           "summary": "Agent 改 Git 源文件/CLI、管理员用 /admin 编辑页面与外链的简要说明。",
           "createdAt": "2026-12-24T09:47:44.423Z",
-          "updatedAt": "2026-12-25T01:36:01.783Z"
+          "updatedAt": "2026-12-25T03:31:20.028Z"
         }
       ]
     },
@@ -151,6 +151,26 @@
           "summary": "经验、项目档案模板及去重、冲突和版本回溯约定",
           "createdAt": "2026-12-25T03:27:21.229Z",
           "updatedAt": "2026-12-25T03:27:21.229Z"
+        }
+      ]
+    },
+    {
+      "id": "venus-market",
+      "title": "市场分析",
+      "icon": "📈",
+      "dir": "venus/market",
+      "showOnHome": false,
+      "items": [
+        {
+          "type": "page",
+          "slug": "venus-market-home",
+          "file": "venus/market/venus-market-home.md",
+          "route": "/venus/market/venus-market-home",
+          "title": "市场分析入口",
+          "emoji": "📊",
+          "summary": "产品市场表现、竞品和投放效果分析",
+          "createdAt": "2026-12-25T04:58:44.492Z",
+          "updatedAt": "2026-12-25T04:58:44.492Z"
         }
       ]
     },

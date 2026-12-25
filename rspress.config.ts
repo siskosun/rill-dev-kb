@@ -16,7 +16,9 @@ function readCatalogFresh(): PortalCatalog {
 }
 
 function buildSidebarFromCatalog(catalog: PortalCatalog) {
-  const catalogSidebarGroups = catalog.groups.map((g) => ({
+  type SidebarGroup = { text: string; collapsible: boolean; collapsed: boolean; items: Array<{ text: string; link: string } | SidebarGroup> };
+  const groups = catalog.groups.map((g): SidebarGroup & { id: string } => ({
+    id: g.id,
     text: `${g.icon} ${g.title}`,
     collapsible: true,
     collapsed: false,
@@ -26,6 +28,10 @@ function buildSidebarFromCatalog(catalog: PortalCatalog) {
         : { text: `${item.emoji} ${item.title}`, link: item.route },
     ),
   }));
+  const venus = groups.find((g) => g.id === 'venus');
+  const market = groups.find((g) => g.id === 'venus-market');
+  if (venus && market) venus.items.push(market);
+  const catalogSidebarGroups = groups.filter((g) => !venus || g.id !== 'venus-market').map(({ id, ...g }) => g);
 
   return {
     '/': [
@@ -94,16 +100,20 @@ export default defineConfig({
   },
   plugins: [
     portalCatalogSidebarPlugin(),
-    pluginTypeDoc({
-      entryPoints: [
-        path.resolve(import.meta.dirname, 'components/object-pool.ts'),
-        path.resolve(import.meta.dirname, 'components/cooldown-gate.ts'),
-      ],
-      outDir: 'v1/api',
-      setup(app) {
-        app.options.setValue('tsconfig', path.resolve(import.meta.dirname, 'tsconfig.typedoc.json'));
-      },
-    }),
+    ...(process.env.KB_SKIP_TYPEDOC === '1'
+      ? []
+      : [
+          pluginTypeDoc({
+            entryPoints: [
+              path.resolve(import.meta.dirname, 'components/object-pool.ts'),
+              path.resolve(import.meta.dirname, 'components/cooldown-gate.ts'),
+            ],
+            outDir: 'v1/api',
+            setup(app) {
+              app.options.setValue('tsconfig', path.resolve(import.meta.dirname, 'tsconfig.typedoc.json'));
+            },
+          }),
+        ]),
   ],
   themeConfig: {
     nav: [
