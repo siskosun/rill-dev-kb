@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 42 个单元测试（组件、门户/站点配置、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
+npm test                 # 48 个单元测试（组件、门户/站点配置、搜索 + 飞书鉴权/权限矩阵/CSRF/会话/Git 提交隔离）
 npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 ```
 

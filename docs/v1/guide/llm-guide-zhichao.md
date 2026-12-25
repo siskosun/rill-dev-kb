@@ -1,6 +1,6 @@
 ---
 title: "大模型相处指南（志超版）"
-description: "与 AI 交流的语气建议，以及 Game Compass、Product Investment Gate 两个工作 Skill 介绍与 zip 下载。"
+description: "与 AI 交流的语气建议，以及 Game Compass、Product Investment Gate、Venus Recall 三个工作 Skill 介绍与 zip 下载。"
 ---
 
 ## 1. 交流语气
@@ -62,3 +62,15 @@ description: "与 AI 交流的语气建议，以及 Game Compass、Product Inves
 2. 路径比较：有没有成本更低、价值相近的替代方案？
 3. 有限验证：用最低成本验证最关键的未知假设。
 4. 分阶段投入：根据实际证据决定继续、扩大、调整或停止。
+
+### 2.3 Venus Recall（工作室知识检索）
+
+[下载 venus-recall-v1.0.0.zip](/skills/venus-recall-v1.0.0.zip)
+
+工作原理：先查现有知识，再按需追溯历史。
+
+1. 固定知识库最新版本，按问题定位相关目录和原文。
+2. 识别现行、待确认、历史和已合并记录，优先使用现行经验。
+3. 对重复内容去重，对矛盾内容比较适用条件、版本与时期。
+4. 必要时追溯 Git 历史和原始资料，还原当时的决策与变化。
+5. 输出简洁结论与来源链接。

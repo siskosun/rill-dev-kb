@@ -93,7 +93,7 @@ if (!llmGuideHtml.includes(`href="${expectedZipHtmlHref}"`)) {
 if (!llmGuideHtml.includes('download="game-compass-v1.0.0.zip"') && !llmGuideHtml.includes('download')) {
   throw new Error('[check-build] 附件链接缺少 download 下载属性');
 }
-for (const zipRel of ['skills/game-compass-v1.0.0.zip', 'skills/product-investment-gate-v1.0.0.zip']) {
+for (const zipRel of ['skills/game-compass-v1.0.0.zip', 'skills/product-investment-gate-v1.0.0.zip', 'skills/venus-recall-v1.0.0.zip']) {
   mustExist(path.join(distDir, zipRel));
 }
 
