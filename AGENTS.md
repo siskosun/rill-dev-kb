@@ -12,7 +12,7 @@
 - `templates/<slug>/`：游戏模板骨架（`verify` 会对每个模板跑独立 `tsc` 与临时目录 Vite 构建，通过才可标 `verified`）。
 - `.agents/skills/<name>/SKILL.md`：Skills 唯一编辑源（含 `rill-kb-edit` 编辑专用 Skill）。`.claude/skills/` 由 `sync:skills` 全目录生成，不要直接编辑。
 - `web/`：React 展示组件（`portal/PortalHome.tsx`、`admin/AdminApp.tsx`；`AdminApp` 自动探测 `/api/auth/session` 的 `mode:'live'` 进入线上管理模式，否则回退本地桥 / 文件夹 / 导出模式）。
-- `server/`：线上 HTTP 服务（纯 JS `.mjs`，不引入新运行时 npm 依赖）：`auth.mjs`（飞书 OAuth PKCE、会话 HMAC、试玩台同规则 `classifyClient` 与 `checkMutationOrigin`）、`session-store.mjs`（原子写 JSON 持久化会话）、`kb-server.mjs`（鉴权门、静态 release 服务、Bearer 只读、串行保存→Git→构建→切 symlink 发布）。
+- `server/`：线上 HTTP 服务（纯 JS `.mjs`，不引入新运行时 npm 依赖）：`auth.mjs`（飞书 OAuth PKCE、会话 HMAC、试玩台同规则 `classifyClient` 与 `checkMutationOrigin`）、`session-store.mjs`（原子写 JSON 持久化会话）、`kb-server.mjs`（鉴权门、静态 release 服务、Bearer 只读、Agent 令牌接口 `/api/agent/me|page|save`、串行保存→Git→构建→切 symlink 发布）、`agent-tokens.mjs`（网页管理员签发给 Agent 的写令牌：仅在 `<dataDir>/agent-tokens.json` 存 SHA-256 哈希，明文只签发时返回一次，校验时实时核对归属 open_id 仍在当前 `adminFeishuIds` 内）。
 - `scripts/publish-release.mjs`：独立运维发布与回滚脚本（不需要飞书密钥环境变量即可 `--list` / 回滚 symlink）。
 - `theme/`：门户共享纯逻辑（`portal-shared.ts`）、中文搜索补丁（`token-search.ts` / `search-hooks.ts`）、全局样式（`global.css`，含「置顶文档」侧边栏加粗规则）。当前仅保留 `v1` 单版本（`multiVersion` 的 `versions` 只有 `['v1']`，Rspress 版本切换器在单版本时自动隐藏；`search.versioned=false` 使用单份索引；`docs/v2` 已删除，不要恢复 v2 或改动 `docs/v1/` 目录结构以免改变无前缀路由）。
 - `scripts/`：CLI、写入桥、构建与测试门禁脚本。
@@ -49,7 +49,7 @@
 4. **引代码不抄代码**：`.mdx` 用 ` ```ts file="<root>/components/xxx.ts" ` 引入源码（整文件引入，长文件拆小模块）。
 5. **权限与提交**：未经用户明确授权，不执行 `git add` / `git commit` / `git push`。本地写入桥写盘仅改源文件，不自动 git commit。
 6. **测试语法**：`components/` 与 `tests/unit/` 不使用 TS `enum`/`namespace`/参数属性；`.mjs` 脚本（含 `server/*.mjs`、`scripts/*.mjs`）只写纯 JS，不写 TS 类型标注或 `as` 强转；`.ts` 文件才用 TS 语法，且线上 Node 22 原生加载 `.ts` 依赖时不得含非擦除语法（enum/namespace/参数属性）。
-7. **线上服务安全边界**：`server/auth.mjs` 的 `getClientIp`、`classifyClient`、`checkMutationOrigin` 规则与试玩台 `wanba-game-shelf/security.mjs` 对齐——改动前先看 `deploy/online-server.md` 和 `tests/unit/auth-server.test.mjs`，不得放宽 `isAdmin` 判定（`ADMIN_FEISHU_IDS` 只存飞书 `open_id`）。本地 `edit-bridge.mjs` 只能绑 `127.0.0.1`，绝不能挂到线上。
+7. **线上服务安全边界**：`server/auth.mjs` 的 `getClientIp`、`classifyClient`、`checkMutationOrigin` 规则与试玩台 `wanba-game-shelf/security.mjs` 对齐——改动前先看 `deploy/online-server.md` 和 `tests/unit/auth-server.test.mjs`，不得放宽 `isAdmin` 判定（`ADMIN_FEISHU_IDS` 只存飞书 `open_id`）。本地 `edit-bridge.mjs` 只能绑 `127.0.0.1`，绝不能挂到线上。Agent 写令牌只能调 `/api/agent/*` 和静态读取，**绝不能**允许它调用 `/api/admin/*` 签发或吊销令牌；管理令牌的接口必须走飞书会话 + CSRF 的 `client.isAdmin`。
 
 ## 浏览器支持策略
 

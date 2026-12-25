@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 48652,
-        "kbPort": 52587,
-        "proxyPort": 52588
+        "pid": 132092,
+        "kbPort": 55529,
+        "proxyPort": 55530
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:52588/kb/"
+        "finalUrl": "http://127.0.0.1:55530/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:52588/auth/callback"
+        "redirectUri": "http://127.0.0.1:55530/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:52588/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:55530/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:52588/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:55530/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -124,7 +124,7 @@
       "name": "本地提交已 commit 且成功 push 到 origin/main",
       "pass": true,
       "detail": {
-        "headAfter1": "1d8f4257"
+        "headAfter1": "756e74f2"
       }
     },
     {
@@ -155,11 +155,62 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261224115152-4d6b86",
-          "20261224115204-3c8b2a",
+          "20261225013937-7c610e",
+          "20261225013953-4388b3",
           "initial"
         ]
       }
+    },
+    {
+      "name": "网页管理员在 /admin 可见 Agent 编辑令牌面板",
+      "pass": true
+    },
+    {
+      "name": "浏览器生成 Agent 令牌且前缀正确",
+      "pass": true
+    },
+    {
+      "name": "隐藏明文后页面 DOM 不再保留令牌原文",
+      "pass": true
+    },
+    {
+      "name": "无 Cookie 仅凭令牌可验证为对应管理员身份",
+      "pass": true,
+      "detail": {
+        "status": 200
+      }
+    },
+    {
+      "name": "Agent 令牌无会话时不能访问管理接口/自我增发",
+      "pass": true,
+      "detail": {
+        "status": 401
+      }
+    },
+    {
+      "name": "旧只读 KB_AGENT_API_TOKEN 仍不能调用保存接口",
+      "pass": true,
+      "detail": {
+        "status": 401
+      }
+    },
+    {
+      "name": "Agent 令牌独立保存成功：自动提交（作者为该管理员）、推送并构建发布",
+      "pass": true,
+      "detail": {
+        "status": 200,
+        "via": "agent-token",
+        "published": true,
+        "authorOfTokenCommit": "管理员张三"
+      }
+    },
+    {
+      "name": "令牌保存后线上页面无需重启即包含新内容（连页面 .md 也能用同一令牌读取）",
+      "pass": true
+    },
+    {
+      "name": "在网页上吊销令牌后，该令牌立即失效（401）",
+      "pass": true
     },
     {
       "name": "网页端退出飞书登录后 Cookie 与服务端会话均失效",
@@ -171,6 +222,10 @@
     },
     {
       "name": "普通员工打开 /admin 时新建/编辑按钮均禁用且显示只读说明",
+      "pass": true
+    },
+    {
+      "name": "普通员工页面完全不渲染 Agent 令牌管理面板",
       "pass": true
     },
     {

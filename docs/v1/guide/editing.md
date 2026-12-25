@@ -30,6 +30,10 @@ node scripts/portal.mjs add-link --group links --title "文档名称" --url "htt
 
 **线上只读拉取**：Agent 不带浏览器 Cookie 时，可用服务器配置的 `KB_AGENT_API_TOKEN` 以 `Authorization: Bearer <token>` 直接读取线上每页的 `.md` 和 `llms.txt`（只读，不能用于写接口）。
 
+### 没有 GitHub 权限时：用「Agent 编辑令牌」
+
+只要你是网页管理员（在内网电脑浏览器登录管理页 /admin），点上方「Agent 编辑令牌 → 管理 Agent 令牌 → 生成令牌」，把令牌或「一键复制：令牌 + 给 Agent 的说明」直接交给你的 Agent 即可。Agent 带 Authorization: Bearer <令牌> 调用线上 /api/agent/save 就能独立保存并自动发布，不需要 GitHub 权限、也不需要开着浏览器；令牌过期、被吊销或你被移出管理员名单后会立即失效。
+
 ## 管理员网页编辑
 
 直接打开线上管理页 `/admin`：在 `ADMIN_FEISHU_IDS` 名单内、且使用公司内网电脑浏览器的管理员，可以新建/编辑页面正文和添加外部链接。点「保存修改」会自动写入源文件、提交并推送 GitHub、构建并发布上线（约 20～40 秒，无需重启服务）。其他登录员工和手机端只读。

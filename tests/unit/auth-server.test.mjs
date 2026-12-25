@@ -235,7 +235,7 @@ async function startFixture(t, overrides = {}, opts = {}) {
     ...overrides,
   };
   const config = loadKbConfig(baseEnv);
-  const { server } = createKbServer({ config, fetchImpl: mock.fetchImpl });
+  const { server, agentTokens } = createKbServer({ config, fetchImpl: mock.fetchImpl });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
@@ -283,7 +283,7 @@ async function startFixture(t, overrides = {}, opts = {}) {
     return { cbRes, state, authorizeUrl, code };
   }
 
-  return { tmpDir, port, config, server, mock, req, login, repoDir };
+  return { tmpDir, port, config, server, mock, req, login, repoDir, agentTokens };
 }
 
 test('配置校验：缺密钥/弱密钥/非官方飞书地址/缺 PC_IPS 均拒绝启动，绝不打印密钥', () => {
@@ -745,4 +745,167 @@ test('管理员在线编辑源文件落盘、严格只提交 portal/docs、Beare
 
   assert.equal(safeEqual('abc', 'abc'), true);
   assert.equal(safeEqual('abc', 'abd'), false);
+});
+
+
+test('Agent 编辑令牌：权限边界、只存哈希、读写能力、防提权、吊销与跨站拦截', async (t) => {
+  const fx = await startFixture(t);
+  const adminJar = new CookieJar();
+  const empJar = new CookieJar();
+  await fx.login(adminJar, { openId: ADMIN_OPEN_ID });
+  await fx.login(empJar, { openId: EMPLOYEE_OPEN_ID });
+  const adminSess = await (await fx.req(adminJar, 'GET', '/kb/api/auth/session')).json();
+
+  // 普通员工与未登录用户均不能管理令牌
+  const empList = await fx.req(empJar, 'GET', '/kb/api/admin/agent-tokens', { headers: { 'X-Wanba': 'admin' } });
+  assert.equal(empList.status, 403);
+  const noAuthList = await fx.req(null, 'GET', '/kb/api/admin/agent-tokens');
+  assert.equal(noAuthList.status, 401);
+  const noCsrfMint = await fx.req(adminJar, 'POST', '/kb/api/admin/agent-tokens', {
+    headers: { Origin: fx.config.publicOrigin, 'X-Wanba': 'admin' },
+    body: JSON.stringify({ label: 'x' }),
+  });
+  assert.equal(noCsrfMint.status, 403);
+
+  // 过期/超长 TTL 拒绝
+  const badTtl = await fx.req(adminJar, 'POST', '/kb/api/admin/agent-tokens', {
+    headers: { Origin: fx.config.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': adminSess.csrfToken },
+    body: JSON.stringify({ label: 'bad', expiresInDays: 365 }),
+  });
+  assert.equal(badTtl.status, 400);
+
+  // 管理员正常签发
+  const mintRes = await fx.req(adminJar, 'POST', '/kb/api/admin/agent-tokens', {
+    headers: { Origin: fx.config.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': adminSess.csrfToken },
+    body: JSON.stringify({ label: '我的独立Agent', expiresInDays: 7 }),
+  });
+  assert.equal(mintRes.status, 200);
+  const mint = await mintRes.json();
+  assert.equal(mint.ok, true);
+  const token = mint.token;
+  assert.ok(token.startsWith('rkb_pat_') && token.length > 40);
+  assert.ok(mint.meta.id && mint.meta.prefix && !mint.meta.tokenHash, 'meta 不返回 tokenHash');
+
+  // 磁盘只存哈希；list 也不返回明文
+  const storeFile = path.join(fx.config.dataDir, 'agent-tokens.json');
+  const rawStore = fs.readFileSync(storeFile, 'utf8');
+  assert.ok(!rawStore.includes(token), 'agent-tokens.json 不得落盘明文 token');
+  assert.match(rawStore, /"tokenHash":"[a-f0-9]{64}"/, '存储文件中应保存 64 位哈希');
+  const listRes = await fx.req(adminJar, 'GET', '/kb/api/admin/agent-tokens', { headers: { 'X-Wanba': 'admin' } });
+  const listText = await listRes.text();
+  assert.ok(!listText.includes(token), '列表接口不返回明文 token');
+  assert.ok(listText.includes(mint.meta.prefix));
+
+  // 用 Bearer 令牌独立调用（无 Cookie、不带 Origin 头，模拟外部脚本）
+  const authH = { Authorization: `Bearer ${token}` };
+  const meRes = await fx.req(null, 'GET', '/kb/api/agent/me', { headers: authH });
+  assert.equal(meRes.status, 200);
+  const meBody = await meRes.json();
+  assert.equal(meBody.actor.name, '管理员甲');
+  assert.equal(meBody.scope, 'kb:edit');
+  assert.ok(!JSON.stringify(meBody).includes(ADMIN_OPEN_ID), 'me 响应不泄露 open_id');
+
+  const pageRes = await fx.req(null, 'GET', '/kb/api/agent/page?group=guide&slug=getting-started', { headers: authH });
+  assert.equal(pageRes.status, 200);
+  assert.ok((await pageRes.json()).page.content.length > 0);
+
+  // 保存外链（不需要 GitHub 权限，服务器代写源文件）
+  const saveRes = await fx.req(null, 'POST', '/kb/api/agent/save', {
+    headers: authH,
+    body: JSON.stringify({ kind: 'link', groupId: 'links', title: 'Agent令牌写入外链', url: 'https://example.com/agent-token-save' }),
+  });
+  assert.equal(saveRes.status, 200, await saveRes.clone().text());
+  const saveBody = await saveRes.json();
+  assert.equal(saveBody.ok, true);
+  assert.equal(saveBody.via, 'agent-token');
+
+  // 保存页面正文
+  const savePage = await fx.req(null, 'POST', '/kb/api/agent/save', {
+    headers: authH,
+    body: JSON.stringify({
+      kind: 'page', groupId: 'guide', slug: 'agent-token-page', title: '令牌创建页', summary: 's', content: '## 正文\n\nTOKEN_SAVE_MARKER\n',
+    }),
+  });
+  assert.equal(savePage.status, 200);
+  assert.equal(fs.existsSync(path.join(fx.repoDir, 'docs', 'v1', 'guide', 'agent-token-page.md')), true);
+
+  // 新令牌也能读取静态 .md（但只限 GET/HEAD）
+  const staticMd = await fx.req(null, 'GET', '/kb/guide/hello.md', { headers: { ...authH, Accept: 'application/json' } });
+  assert.equal(staticMd.status, 200);
+
+  // 防提权：Bearer 令牌不能用来访问/签发管理接口
+  const privEsc1 = await fx.req(null, 'GET', '/kb/api/admin/agent-tokens', { headers: authH });
+  assert.equal(privEsc1.status, 401, 'Bearer 令牌无会话时不能访问管理令牌接口');
+  const privEsc2 = await fx.req(null, 'POST', '/kb/api/admin/agent-tokens', {
+    headers: { ...authH, Origin: fx.config.publicOrigin },
+    body: JSON.stringify({ label: '越权签发' }),
+  });
+  assert.equal(privEsc2.status, 401, 'Bearer 令牌不能签发新令牌');
+
+  // 旧只读 Bearer token 不能写
+  const oldReadTokenWrite = await fx.req(null, 'POST', '/kb/api/agent/save', {
+    headers: { Authorization: 'Bearer agent_read_token_unit_123456' },
+    body: JSON.stringify({ kind: 'link', groupId: 'links', title: 'x', url: 'https://example.com' }),
+  });
+  assert.equal(oldReadTokenWrite.status, 401, '旧只读 token 不能用于保存');
+
+  // 跨站浏览器请求与非 JSON 内容类型拦截
+  const csSite = await fx.req(null, 'POST', '/kb/api/agent/save', {
+    headers: { ...authH, 'Sec-Fetch-Site': 'cross-site' },
+    body: JSON.stringify({ kind: 'link', groupId: 'links', title: 'y', url: 'https://example.com/2' }),
+  });
+  assert.equal(csSite.status, 403);
+  const badCt = await fx.req(null, 'POST', '/kb/api/agent/save', {
+    headers: { ...authH, 'Content-Type': 'text/plain' },
+    body: 'not json',
+  });
+  assert.equal(badCt.status, 415);
+
+  // 吊销后立即失效
+  const revRes = await fx.req(adminJar, 'POST', '/kb/api/admin/agent-tokens/revoke', {
+    headers: { Origin: fx.config.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': adminSess.csrfToken },
+    body: JSON.stringify({ id: mint.meta.id }),
+  });
+  assert.equal(revRes.status, 200);
+  const afterRev = await fx.req(null, 'GET', '/kb/api/agent/me', { headers: authH });
+  assert.equal(afterRev.status, 401, '吊销后令牌立即失效');
+  assert.equal(JSON.parse(fs.readFileSync(storeFile, 'utf8')).tokens.length, 0, '吊销后存储中应已清空该令牌');
+});
+
+test('Agent 编辑令牌：过期自动失效、管理员被移出名单后令牌即时失效', async (t) => {
+  const fx = await startFixture(t);
+  const adminJar = new CookieJar();
+  await fx.login(adminJar, { openId: ADMIN_OPEN_ID });
+  const sess = await (await fx.req(adminJar, 'GET', '/kb/api/auth/session')).json();
+
+  async function mint() {
+    const r = await fx.req(adminJar, 'POST', '/kb/api/admin/agent-tokens', {
+      headers: { Origin: fx.config.publicOrigin, 'X-Wanba': 'admin', 'X-Wanba-CSRF': sess.csrfToken },
+      body: JSON.stringify({ label: '有效期测试', expiresInDays: 1 }),
+    });
+    return (await r.json());
+  }
+
+  // 1) 过期失效（模拟时间推进）
+  const m1 = await mint();
+  assert.equal(m1.ok, true);
+  const storeRef = fx.agentTokens;
+  assert.ok(storeRef, 'fixture 应暴露 agentTokens');
+  const rec1 = storeRef.records.get(m1.meta.id);
+  rec1.expiresAt = Date.now() - 1000;
+  const expiredCheck = await fx.req(null, 'GET', '/kb/api/agent/me', { headers: { Authorization: `Bearer ${m1.token}` } });
+  assert.equal(expiredCheck.status, 401, '过期令牌返回 401');
+
+  // 2) 对应管理员被移出 ADMIN_FEISHU_IDS 后立即失效（即便令牌本身没过期也未吊销）
+  const m2 = await mint();
+  const okBefore = await fx.req(null, 'GET', '/kb/api/agent/me', { headers: { Authorization: `Bearer ${m2.token}` } });
+  assert.equal(okBefore.status, 200);
+  const origAdmins = [...fx.config.adminFeishuIds];
+  try {
+    fx.config.adminFeishuIds = origAdmins.filter((id) => id !== ADMIN_OPEN_ID);
+    const afterRemove = await fx.req(null, 'GET', '/kb/api/agent/me', { headers: { Authorization: `Bearer ${m2.token}` } });
+    assert.equal(afterRemove.status, 401, '管理员被移出名单后其令牌应立即失效');
+  } finally {
+    fx.config.adminFeishuIds = origAdmins;
+  }
 });

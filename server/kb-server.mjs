@@ -11,6 +11,7 @@ import {
   loadKbConfig,
   safeEqual,
 } from './auth.mjs';
+import { createAgentTokenStore } from './agent-tokens.mjs';
 import { applySavePayload, loadCatalog, readPageForEditor } from '../scripts/portal-store.ts';
 
 const CSP_VALUE = [
@@ -282,6 +283,16 @@ export function createKbServer(options) {
   const auth = options.auth || createAuthService(config, { fetchImpl: options.fetchImpl, now: options.now });
   const now = options.now || (() => Date.now());
   const rateAllow = createFixedWindowLimiter(now);
+  const agentTokens = options.agentTokens || createAgentTokenStore({
+    filePath: path.join(config.dataDir, 'agent-tokens.json'),
+    adminFeishuIdsGetter: () => config.adminFeishuIds,
+    now,
+  });
+
+  const getBearerToken = (req) => {
+    const h = String(req.headers.authorization || '');
+    return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
+  };
 
   fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(path.join(config.dataDir, 'logs'), { recursive: true, mode: 0o700 });
@@ -629,6 +640,78 @@ export function createKbServer(options) {
         return;
       }
 
+      if (rel !== null && rel.startsWith('/api/agent/')) {
+        if (!client.allowedNetwork) {
+          sendJson(res, 403, { ok: false, error: '仅限公司内网或 VPN 访问' });
+          return;
+        }
+        const actor = agentTokens.validateToken(getBearerToken(req));
+        if (!actor) {
+          sendJson(res, 401, { ok: false, error: 'Agent 编辑令牌无效、已过期，或对应管理员已不在管理员名单中' }, { 'WWW-Authenticate': 'Bearer' });
+          return;
+        }
+        if (req.headers['sec-fetch-site'] === 'cross-site') {
+          sendJson(res, 403, { ok: false, error: '禁止跨站请求' });
+          return;
+        }
+
+        if (req.method === 'GET' && rel === '/api/agent/me') {
+          sendJson(res, 200, {
+            ok: true,
+            mode: 'agent-token',
+            scope: 'kb:edit',
+            actor: { name: actor.name },
+            expiresAt: actor.expiresAt,
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && rel === '/api/agent/page') {
+          try {
+            const data = readPageForEditor(
+              String(url.searchParams.get('group') || ''),
+              String(url.searchParams.get('slug') || ''),
+              config.repoDir,
+            );
+            sendJson(res, 200, { ok: true, page: data });
+          } catch (error) {
+            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && rel === '/api/agent/save') {
+          const ct = String(req.headers['content-type'] || '');
+          if (!ct.startsWith('application/json')) {
+            sendJson(res, 415, { ok: false, error: 'Content-Type 必须为 application/json' });
+            return;
+          }
+          if (!rateAllow(`save:agent-token:${actor.tokenId}`, 20, 600_000)) {
+            sendJson(res, 429, { ok: false, error: '保存操作过于频繁，请稍后再试' });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          try {
+            const outcome = await enqueueSave(() =>
+              performSave(payload, { name: actor.name, openId: actor.openId, subjectHash: actor.subjectHash }),
+            );
+            sendJson(res, outcome.httpStatus, { ...outcome.body, via: 'agent-token' });
+          } catch (error) {
+            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+
+        sendJson(res, 404, { ok: false, error: '接口不存在' });
+        return;
+      }
+
       if (rel !== null && (rel.startsWith('/api/admin/') || rel === '/api/save')) {
         if (!client.allowedNetwork) {
           sendJson(res, 403, { ok: false, error: '仅限公司内网或 VPN 访问' });
@@ -690,6 +773,80 @@ export function createKbServer(options) {
           return;
         }
 
+        if (req.method === 'GET' && rel === '/api/admin/agent-tokens') {
+          if (req.headers['sec-fetch-site'] === 'cross-site' || req.headers['x-wanba'] !== 'admin') {
+            sendJson(res, 403, { ok: false, error: '请在站内界面操作' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, tokens: agentTokens.listActive() });
+          return;
+        }
+
+        if (req.method === 'POST' && rel === '/api/admin/agent-tokens') {
+          const err = auth.checkMutationOrigin(req, config.publicOrigin, 'admin', session);
+          if (err) {
+            sendJson(res, 403, { ok: false, error: err });
+            return;
+          }
+          if (!rateAllow(`mint-agent-token:${session?.subjectHash || client.ip}`, 30, 3600_000)) {
+            sendJson(res, 429, { ok: false, error: '令牌生成过于频繁，请稍后再试' });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          try {
+            const created = agentTokens.createToken({
+              label: payload.label,
+              ttlDays: payload.expiresInDays === undefined ? 7 : payload.expiresInDays,
+              ownerOpenId: session.openId,
+              ownerSubjectHash: session.subjectHash,
+              ownerName: session.name,
+            });
+            sendJson(res, 200, {
+              ok: true,
+              token: created.token,
+              meta: created.meta,
+              message: '令牌已生成。完整令牌仅此一次返回，服务器只保存哈希，请立即复制保存。',
+            });
+          } catch (error) {
+            sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+          }
+          return;
+        }
+
+        if (req.method === 'POST' && rel === '/api/admin/agent-tokens/revoke') {
+          const err = auth.checkMutationOrigin(req, config.publicOrigin, 'admin', session);
+          if (err) {
+            sendJson(res, 403, { ok: false, error: err });
+            return;
+          }
+          let payload;
+          try {
+            payload = await readJsonBody(req, config.maxBodyBytes);
+          } catch (error) {
+            sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+            return;
+          }
+          let removed = false;
+          try {
+            removed = agentTokens.revoke(String(payload.id || ''));
+          } catch (error) {
+            sendJson(res, 500, { ok: false, error: '吊销令牌写入失败，请重试' });
+            return;
+          }
+          if (!removed) {
+            sendJson(res, 404, { ok: false, error: '令牌不存在或已失效' });
+            return;
+          }
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+
         if (req.method === 'POST' && (rel === '/api/admin/save' || rel === '/api/save')) {
           const err = auth.checkMutationOrigin(req, config.publicOrigin, 'admin', session);
           if (err) {
@@ -740,6 +897,8 @@ export function createKbServer(options) {
       const authorization = String(req.headers.authorization || '');
       if (authorization) {
         if (config.agentApiToken && safeEqual(authorization, `Bearer ${config.agentApiToken}`)) {
+          agentAuthorized = true;
+        } else if (agentTokens.validateToken(getBearerToken(req))) {
           agentAuthorized = true;
         } else {
           sendJson(res, 401, { ok: false, error: '无效的 Bearer token' }, { 'WWW-Authenticate': 'Bearer' });
@@ -840,7 +999,7 @@ export function createKbServer(options) {
   server.headersTimeout = 60_000;
   server.keepAliveTimeout = 65_000;
 
-  return { server, config, auth };
+  return { server, config, auth, agentTokens };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;

@@ -14,6 +14,7 @@ import {
   type PortalCatalog,
   type PortalItem,
 } from '../../theme/portal-shared.ts';
+import AgentTokenPanel from './AgentTokenPanel';
 import './AdminApp.css';
 
 interface FsWritable {
@@ -679,6 +680,10 @@ export default function AdminApp() {
               </div>
             )}
           </div>
+
+          {mode === 'live' && liveSession?.isAdmin ? (
+            <AgentTokenPanel basePrefix={basePrefix} csrfToken={liveSession.csrfToken} />
+          ) : null}
 
           <div
             role={statusTone === 'error' ? 'alert' : 'status'}

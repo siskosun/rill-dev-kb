@@ -61,6 +61,36 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 
 如果以后希望回调改成独立地址（如 `/kb/auth/callback`），需要在飞书开发者后台「安全设置 → 重定向 URL」中**新增**该 URL，再把服务器 `/etc/rill-dev-kb.env` 的 `KB_OAUTH_CALLBACK_PATH` 改为 `/kb/auth/callback` 并调整 Caddy（或直接依靠 `/kb/*` 路由透传，无需特殊 Cookie 匹配）。
 
+## 2A. 网页管理员专属 Agent 编辑令牌（无 GitHub 权限的 Agent 独立写）
+
+适用场景：某位用户没有 GitHub 推送权限，但在知识库管理员名单（`ADMIN_FEISHU_IDS`）里、能登录网页 `/admin`。他想让自己的 Agent 不依赖浏览器在线，直接改知识库。
+
+### 生成与吊销
+
+1. 管理员在公司内网电脑浏览器登录 `https://wbgameshelf.dynv6.net/kb/admin`。
+2. 点状态卡下方的「Agent 编辑令牌 → 管理 Agent 令牌」：填备注、选有效期（1 / 7 / 30 天，最长 30 天），点「生成令牌」。
+3. 页面显示一次完整明文（形如 `rkb_pat_<43 位随机字符>`），可直接点「一键复制：令牌 + 给 Agent 的说明」发给 Agent。点「我已保存，隐藏明文」后页面 DOM 不再保留明文。
+4. 在列表里可随时点「吊销」立即删除令牌。服务器配置文件里**只有 SHA-256 哈希**，保存在 `/var/lib/rill-dev-kb/agent-tokens.json`（`0600` 原子写入，目录 `0700`），不在 Git 仓库目录内，服务重启后令牌继续有效。
+
+### Agent 调用接口（请求头 `Authorization: Bearer <令牌>`）
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| GET | `/kb/api/agent/me` | 校验令牌并返回归属管理员姓名与过期时间（不返回 open_id） |
+| GET | `/kb/api/agent/page?group=<groupId>&slug=<slug>` | 从服务器仓库源文件读取该页 Markdown 正文供编辑器回填 |
+| POST | `/kb/api/agent/save` | Body 与 `/kb/api/admin/save` 完全相同（`kind: 'page'/'link'` 等），复用同一个串行队列执行 `applySavePayload` → `git add portal docs` + commit（作者名为令牌归属管理员姓名）→ `pull --rebase` + push 到 GitHub → 构建并原子切换 `current` |
+
+另外：持有效编辑令牌也可像只读 token 一样通过 `Authorization: Bearer <令牌>` 读取线上 `.md` / `llms.txt` 等静态 GET 文件。
+
+### 安全约束
+
+- **归属管理员实时校验**：每次请求都会检查令牌未过期、未被吊销，且**令牌的 `ownerOpenId` 仍在当前 `config.adminFeishuIds` 内**——一旦该管理员被移出名单（例如换人时替换掉），其名下所有令牌立即 401，不需要逐个手工吊销。
+- **网络限制不变**：请求同样要求 `client.allowedNetwork`（且 Caddy 外层还有 `@outside` 非内网 IP 拦截）。由于是自定义请求头 Bearer 鉴权，浏览器跨站自动携带的风险天然不存在，另显式拒绝 `Sec-Fetch-Site: cross-site` 与非 `application/json` 的 POST。
+- **严格防提权**：写令牌只能访问 `/api/agent/*` 和静态读取；访问 `/api/admin/agent-tokens`（签发/列表）或 `/api/admin/save` 一律按无会话处理返回 `401`——Agent 拿到令牌后不能给自己增发或提权。
+- **只读 token 仍只读**：原有 `KB_AGENT_API_TOKEN` 不能调用任何写接口（在 `/api/agent/save` 上返回 401）。
+- **频率限制与日志**：同一令牌保存频率限制与网页管理员一致（10 分钟最多 20 次）；明文令牌不写入任何日志、不进 Git 提交内容，Git 提交者记录为对应管理员的飞书姓名（便于审计是谁的令牌改的）。
+- 运维升级包含后端代码变更时需 `systemctl restart rill-dev-kb` 加载新后端（会话与令牌均已持久化，用户登录态与已发令牌不丢失），并执行一次 `publish-release.mjs` 使前端按钮上线。
+
 ## 3. 主机目录与文件权限
 
 | 路径 | 属主 / 权限 | 说明 |
@@ -69,7 +99,7 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 | `/opt/rill-dev-kb/repo/` | `rill-kb:rill-kb` | 从 GitHub 克隆的工作仓库（`npm ci` 已执行），SSH origin 使用仓库专用 deploy key |
 | `/opt/rill-dev-kb/releases/<stamp>/` | `rill-kb:rill-kb` | 每次构建成功后的完整静态产物目录 |
 | `/opt/rill-dev-kb/current` | symlink | 当前线上版本指针（原子切换），KB 每次请求解析其目标 |
-| `/var/lib/rill-dev-kb/` | `rill-kb:rill-kb` `0700` | `HOME`、`.ssh/`（deploy key、known_hosts）、`sessions.json`（0600）、`publish-state.json`、`logs/` 构建日志、npm 缓存 |
+| `/var/lib/rill-dev-kb/` | `rill-kb:rill-kb` `0700` | `HOME`、`.ssh/`（deploy key、known_hosts）、`sessions.json`（0600）、`agent-tokens.json`（0600，只存哈希）、`publish-state.json`、`logs/` 构建日志、npm 缓存 |
 | `/etc/rill-dev-kb.env` | `root:rill-kb` `0640` | 全部运行环境变量与密钥（由服务器本地脚本从 `/etc/wanba-shelf.env` 复制飞书凭据/网段/管理员列表生成，密钥不出主机） |
 | `/etc/systemd/system/rill-dev-kb.service` | `root:root` `0644` | 参考仓库 `deploy/rill-dev-kb.service.example` |
 

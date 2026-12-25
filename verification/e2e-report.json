@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-24T11:50:24.343Z",
+  "generatedAt": "2026-12-25T01:37:57.757Z",
   "nodeVersion": "v26.10.0",
-  "baseUrl": "http://127.0.0.1:4195",
+  "baseUrl": "http://127.0.0.1:4197",
   "checks": [
     {
       "name": "初始页面无 iframe（零 WebGL 上下文预占）",
@@ -26,14 +26,14 @@
       "name": "左侧无池模式持续大量实例化对象",
       "pass": true,
       "detail": {
-        "delta2s": 1943
+        "delta2s": 1991
       }
     },
     {
       "name": "右侧对象池稳态下大量真复用",
       "pass": true,
       "detail": {
-        "reuseDelta2s": 1929
+        "reuseDelta2s": 1977
       }
     },
     {
@@ -52,8 +52,8 @@
       "name": "压测按 R 重置后左侧累计分配数从数千级清零",
       "pass": true,
       "detail": {
-        "before": 3761,
-        "after": 319
+        "before": 3849,
+        "after": 247
       }
     },
     {
@@ -73,7 +73,7 @@
       "pass": true,
       "detail": {
         "fromX": 480,
-        "toX": 355
+        "toX": 348
       }
     },
     {
@@ -82,7 +82,7 @@
       "detail": {
         "createdTotal": 12,
         "reusedTotal": 2,
-        "activeCount": 10
+        "activeCount": 9
       }
     },
     {
@@ -164,13 +164,15 @@
           3,
           4,
           5,
-          6
+          6,
+          7
         ],
         "pinnedIdx": 1,
         "fw": "700",
         "childFw": "700",
         "hrefs": [
           "/guide/pinned-docs",
+          "/guide/llm-guide-zhichao",
           "/guide/getting-started",
           "/guide/templates",
           "/guide/performance",

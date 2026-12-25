@@ -540,6 +540,65 @@ try {
   const releasesLeft = fs.readdirSync(releasesDir).filter((n) => !n.startsWith('.'));
   assert(releasesLeft.includes('initial') && releasesLeft.length >= 3, '多版本 release 目录保留支持回滚', { releasesLeft });
 
+  // Agent 编辑令牌：网页管理员生成 -> 外部无 Cookie 脚本独立保存并构建发布 -> 吊销立即失效
+  await adminPage.goto(`${proxyOrigin}/kb/admin`, { waitUntil: 'networkidle' });
+  const tokenBox = adminPage.locator('.rill-token-box');
+  await tokenBox.waitFor({ state: 'visible', timeout: 15_000 });
+  assert(true, '网页管理员在 /admin 可见 Agent 编辑令牌面板');
+
+  await adminPage.getByRole('button', { name: '管理 Agent 令牌' }).click();
+  await adminPage.getByRole('button', { name: '生成令牌' }).click();
+  const plainLoc = adminPage.locator('.rill-token-plain');
+  await plainLoc.waitFor({ state: 'visible', timeout: 15_000 });
+  const agentToken = (await plainLoc.innerText()).trim();
+  assert(agentToken.startsWith('rkb_pat_') && agentToken.length > 40, '浏览器生成 Agent 令牌且前缀正确');
+
+  await adminPage.getByRole('button', { name: '我已保存，隐藏明文' }).click();
+  await plainLoc.waitFor({ state: 'detached', timeout: 5000 });
+  const bodyAfterHide = await adminPage.locator('body').innerText();
+  assert(!bodyAfterHide.includes(agentToken), '隐藏明文后页面 DOM 不再保留令牌原文');
+
+  const bearerH = { Authorization: `Bearer ${agentToken}` };
+  const meR = await fetch(`${proxyOrigin}/kb/api/agent/me`, { headers: bearerH });
+  const meJ = await meR.json();
+  assert(meR.status === 200 && meJ.ok && meJ.actor?.name === '管理员张三', '无 Cookie 仅凭令牌可验证为对应管理员身份', { status: meR.status });
+
+  const noCookieAdmin = await fetch(`${proxyOrigin}/kb/api/admin/agent-tokens`, { headers: bearerH });
+  assert(noCookieAdmin.status === 401, 'Agent 令牌无会话时不能访问管理接口/自我增发', { status: noCookieAdmin.status });
+
+  const readTokenWrite = await fetch(`${proxyOrigin}/kb/api/agent/save`, {
+    method: 'POST',
+    headers: { ...{ Authorization: `Bearer ${AGENT_TOKEN}` }, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind: 'link', groupId: 'links', title: 'bad', url: 'https://example.com/bad' }),
+  });
+  assert(readTokenWrite.status === 401, '旧只读 KB_AGENT_API_TOKEN 仍不能调用保存接口', { status: readTokenWrite.status });
+
+  console.log('[e2e:live] 使用 Agent 令牌独立保存外链（无 Cookie、触发真实构建发布）...');
+  const tokenSaveR = await fetch(`${proxyOrigin}/kb/api/agent/save`, {
+    method: 'POST',
+    headers: { ...bearerH, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      kind: 'link', groupId: 'links', title: 'Agent令牌独立发布外链',
+      url: 'https://example.com/agent-token-e2e', summary: '由持令牌的外部脚本独立提交发布',
+    }),
+  });
+  const tokenSaveJ = await tokenSaveR.json();
+  const authorOfTokenCommit = runGit(repoDir, ['log', '-1', '--format=%an']);
+  assert(
+    tokenSaveR.status === 200 && tokenSaveJ.ok && tokenSaveJ.via === 'agent-token' && tokenSaveJ.published && tokenSaveJ.gitPushed && authorOfTokenCommit === '管理员张三',
+    'Agent 令牌独立保存成功：自动提交（作者为该管理员）、推送并构建发布',
+    { status: tokenSaveR.status, via: tokenSaveJ.via, published: tokenSaveJ.published, authorOfTokenCommit },
+  );
+
+  const homeWithAgentLink = await fetch(`${proxyOrigin}/kb/`, { headers: bearerH });
+  const homeHtmlText = await homeWithAgentLink.text();
+  assert(homeWithAgentLink.status === 200 && homeHtmlText.includes('Agent令牌独立发布外链'), '令牌保存后线上页面无需重启即包含新内容（连页面 .md 也能用同一令牌读取）');
+
+  await adminPage.locator('.rill-token-list__item').first().getByRole('button', { name: '吊销' }).click();
+  await adminPage.getByText('当前没有有效的 Agent 令牌。').waitFor({ state: 'visible', timeout: 10_000 });
+  const afterRevokeMe = await fetch(`${proxyOrigin}/kb/api/agent/me`, { headers: bearerH });
+  assert(afterRevokeMe.status === 401, '在网页上吊销令牌后，该令牌立即失效（401）');
+
   // 退出登录（同试玩台 CSRF 校验）：调用与前端相同的请求
   await adminPage.goto(`${proxyOrigin}/kb/admin`, { waitUntil: 'networkidle' });
   await adminPage.getByRole('button', { name: '退出飞书登录' }).waitFor({ state: 'visible' });
@@ -568,6 +627,7 @@ try {
   await empPage.getByText('普通员工，只读', { exact: false }).first().waitFor({ state: 'visible' });
   const createBtnDisabled = await empPage.getByRole('button', { name: '+ 新建页面' }).isDisabled();
   assert(createBtnDisabled, '普通员工打开 /admin 时新建/编辑按钮均禁用且显示只读说明');
+  assert((await empPage.locator('.rill-token-box').count()) === 0, '普通员工页面完全不渲染 Agent 令牌管理面板');
   const empDirectSave = await empPage.evaluate(async (origin) => {
     const s = await (await fetch(`${origin}/kb/api/auth/session`)).json();
     const r = await fetch(`${origin}/kb/api/admin/save`, {
