@@ -33,7 +33,7 @@ node scripts/portal.mjs import --group venus --dry-run   # 先预检看 imported
 node scripts/portal.mjs import --group venus             # 通过后正式写入 catalog 与派生文件
 ```
 
-左侧侧边栏会按分组 `dir` 路径自动嵌套子目录（如 `venus/market` 挂在 Venus 下），有子目录或超过 10 篇的组默认折叠，组标题点击直达该组入口页并展开；主页大组先展示前 6 篇卡片、可点「查看全部」展开。
+左侧侧边栏会按分组 `dir` 路径自动嵌套子目录（如 `market/cognition` 挂在顶层「市场分析」下），有子目录或超过 10 篇的组默认折叠，组标题点击直达该组入口页并展开；主页大组先展示前 6 篇卡片、可点「查看全部」展开。「市场分析」已是独立的顶层知识库（`/market/`，含统一市场认知、历史数据与经验、资产复用与世界书、数据接口四个子目录），Venus 组只管 `venus-exp-`/`venus-project-` 经验与项目记录。
 
 保存后先跑 `node scripts/portal.mjs check` 核对目录一致性，提交推送前跑 `npm run verify`。推到 GitHub `main` 后，按 `deploy/online-server.md` 同步发布到线上（管理员下一次网页保存也会自动合并并构建发布）。
 

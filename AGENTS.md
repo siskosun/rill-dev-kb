@@ -5,7 +5,8 @@
 ## 目录职责
 
 - `portal/catalog.json`：**目录、分组、页面条目与外部链接的单一配置源**。同时驱动主页卡片和左侧侧边栏。
-- `docs/v1/<group.dir>/<slug>.md(x)`：正文 Markdown/MDX 源文件（`group.dir` 支持多级小写目录如 `venus/market`）。左侧侧边栏由 `theme/sidebar-tree.ts` **按 `dir` 前缀自动推导父子树**（无需改 `rspress.config.ts` 写死父子拼接；组有子目录或超过 10 篇时默认折叠，组标题 `link` 直达首个页面并展开）。主页 `docs/v1/index.mdx`（主页分组与卡片）和各分组 `_meta.json` **由 `portal.mjs` 派生生成，禁止手改**；主页在组有子目录或超过 8 篇时先展示前 6 篇卡片（`limit={6}`）并提供前端「查看全部」展开；`/admin` 目录表格超过 50 条自动分页。
+- `docs/v1/<group.dir>/<slug>.md(x)`：正文 Markdown/MDX 源文件（`group.dir` 支持多级小写目录如 `market/cognition`）。左侧侧边栏由 `theme/sidebar-tree.ts` **按 `dir` 前缀自动推导父子树**（无需改 `rspress.config.ts` 写死父子拼接；组有子目录或超过 10 篇时默认折叠，组标题 `link` 直达首个页面并展开）。主页 `docs/v1/index.mdx`（主页分组与卡片）和各分组 `_meta.json` **由 `portal.mjs` 派生生成，禁止手改**；主页在组有子目录或超过 8 篇时先展示前 6 篇卡片（`limit={6}`）并提供前端「查看全部」展开；`/admin` 目录表格超过 50 条自动分页。
+- **Venus 与市场分析边界**：Venus 治理（`scripts/venus-records.ts`）只作用于 `group.id === 'venus'` 的组（经验 `venus-exp-`、项目 `venus-project-` 前缀 + 四行元信息 + 一主题一页 + 已合并 6 行短格式，`venus-` slug 只能进该组）。**市场分析已迁出为根目录顶层独立板块**：父组 `market`（`dir: 'market'`）下含 `market-cognition`（统一市场认知）、`market-history`（历史数据与经验）、`market-assets`（资产复用与世界书，含世界书入口规范页）、`market-data`（数据接口与取数，含已验证只读数据查询入口登记表与 `docs/public/market/data-interfaces.json`）。市场各组使用普通 slug 和普通 Markdown，不强制 Venus 前缀与四行元信息；公开仓库不得写入内部敏感经营数值或密钥，数据明细走受控接口/内网查询。
 - `docs/v1/admin.mdx`：管理员可视化编辑页 `/admin`。`docs/v1/api/` 为 TypeDoc 自动产物，不纳管进 `catalog.json`。
 - `components/`：纯 TS 组件（与渲染解耦、可 Node 单测）。API 由 `@rspress/plugin-typedoc` 生成。
 - `demos/<slug>/`：Phaser 可玩示例（含 `index.html` 的目录自动构建，无需登记 slug）。

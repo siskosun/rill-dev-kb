@@ -53,25 +53,32 @@ function isGroup(node: { text: string; link?: string } | SidebarGroupNode): node
   return Array.isArray((node as SidebarGroupNode).items);
 }
 
-test('侧边栏按 dir 前缀自动父子嵌套：Venus 市场分析归入子组且不再有顶层重复组', () => {
+test('侧边栏按 dir 前缀自动父子嵌套：市场分析在根目录顶层并含四个子目录，Venus 下无市场子组', () => {
   const realCatalog = JSON.parse(
     fs.readFileSync(path.join(projectRoot, 'portal', 'catalog.json'), 'utf8'),
   ) as PortalCatalog;
   const tree = buildSidebarGroupsFromCatalog(realCatalog);
   const topTexts = tree.map((g) => g.text);
   assert.ok(topTexts.some((t) => t.includes('开发指南')));
-  assert.ok(!topTexts.some((t) => t.includes('市场分析')), '市场分析不应再作为顶层组出现');
+  assert.ok(topTexts.some((t) => t.includes('Venus')));
 
   const venus = tree.find((g) => g.text.includes('Venus 工作室'))!;
-  assert.equal(venus.collapsed, true, '含子目录的组默认折叠');
-  assert.equal(venus.link, '/venus/venus-home', '组标题链接指向首个页面入口');
-  const marketChild = venus.items.filter(isGroup).find((g) => g.text.includes('市场分析'))!;
-  assert.ok(marketChild, 'venus 组内应含市场分析子组');
-  assert.equal(marketChild.link, '/venus/market/venus-market-home');
-  const marketPages = realCatalog.groups.find((group) => group.dir === 'venus/market')!.items
-    .filter((item): item is PortalPageItem => item.type === 'page');
-  assert.deepEqual(marketChild.items.map((item) => item.link), marketPages.map((item) => item.route),
-    '市场分析子组应包含目录登记的全部页面，并保持顺序');
+  assert.equal(venus.collapsed, true, '超过 10 篇默认折叠');
+  assert.equal(venus.link, '/venus/venus-home');
+  assert.equal(venus.items.filter(isGroup).length, 0, 'Venus 下不再有市场分析子目录组');
+
+  const market = tree.find((g) => g.text.includes('市场分析'))!;
+  assert.ok(market, '市场分析必须是根目录顶层组');
+  assert.equal(market.link, '/market/market-home');
+  assert.equal(market.collapsed, true, '含 4 个子目录默认折叠，点击组标题进主页并展开');
+  assert.equal('link' in market.items[0] && market.items[0].link, '/market/market-home');
+  const childGroups = market.items.filter(isGroup);
+  assert.deepEqual(
+    childGroups.map((g) => g.text),
+    ['🧭 统一市场认知', '🗂️ 历史数据与经验', '🌍 资产复用与世界书', '🔌 数据接口与取数'],
+    '四个子目录按 catalog 顺序挂载在市场分析下',
+  );
+  assert.ok(market.items.filter(isGroup).every((g) => typeof g.link === 'string' && g.link.startsWith('/market/')));
 
   const guide = tree.find((g) => g.text.includes('开发指南'))!;
   assert.equal(guide.collapsed, false, '7 篇且无子目录的开发指南保持展开');
@@ -114,7 +121,7 @@ test('侧边栏父子推导不依赖写死 group id，支持多级目录、最�
 
 test('resolvePageSourceAbsPath 支持任意多级小写目录并拒绝越界与非法字符', () => {
   assert.ok(resolvePageSourceAbsPath(projectRoot, 'guide/a.md').endsWith(path.join('docs', 'v1', 'guide', 'a.md')));
-  assert.ok(resolvePageSourceAbsPath(projectRoot, 'venus/market/a.md').includes(`venus${path.sep}market`));
+  assert.ok(resolvePageSourceAbsPath(projectRoot, 'market/cognition/a.md').includes(`market${path.sep}cognition`));
   assert.ok(resolvePageSourceAbsPath(projectRoot, 'a/b/c/d-x.mdx').includes('d-x.mdx'));
   for (const bad of [
     '../outside.md',
@@ -146,7 +153,7 @@ test('主页限量规则：子目录组或超 8 篇组用 limit=6，普通小组
 
   const big = makePageGroup('guide', 'guide', 9, '开发指南');
   const venus = makePageGroup('venus', 'venus', 2, 'Venus');
-  const market = { ...makePageGroup('mkt', 'venus/market', 1, '市场'), showOnHome: false };
+  const market = { ...makePageGroup('mkt', 'venus/notes', 1, '子目录'), showOnHome: false };
   const catBig: PortalCatalog = {
     site: { icon: '📘', title: 'T', subtitle: '', summary: '' },
     groups: [big, venus, market],
@@ -179,7 +186,7 @@ function importFixture(t: TestContext): string {
       { id: 'guide', title: '指南', icon: '📁', dir: 'guide', showOnHome: true, items: [] },
       { id: 'notes', title: '笔记', icon: '📁', dir: 'notes', showOnHome: true, items: [] },
       { id: 'venus', title: 'Venus 工作室', icon: '📚', dir: 'venus', showOnHome: true, items: [] },
-      { id: 'venus-market', title: '市场分析', icon: '📊', dir: 'venus/market', showOnHome: false, items: [] },
+      { id: 'market-cognition', title: '统一市场认知', icon: '🧭', dir: 'market/cognition', showOnHome: true, items: [] },
       { id: 'links', title: '外链', icon: '🔗', dir: null, showOnHome: true, items: [] },
     ],
   };
@@ -327,11 +334,17 @@ test('import：完整执行 Venus 一主题一页/元信息/已合并/跨组前�
   assert.equal(partial.imported[0].route, '/venus/venus-exp-ok');
   assert.equal(fs.readFileSync(path.join(root, 'docs/v1/venus/venus-exp-ok.md')).equals(okMdBytes), true, 'Venus 原文件字节不被重写');
 
-  // 跨 Venus 分组前缀拦截：venus-exp- 不能进 venus-market
-  fs.writeFileSync(path.join(root, 'docs/v1/venus/market/venus-exp-cross.md'), `---\ntitle: 跨组\n---\n\n${venusBody('跨组主题')}`, 'utf8');
-  const crossRes = importDirectoryToCatalog({ root, groupId: 'venus-market' });
+  // Venus 前缀不能进 market 分组；market 分组普通 slug 正常导入且不要求 Venus 四行元信息
+  fs.mkdirSync(path.join(root, 'docs/v1/market/cognition'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'docs/v1/market/cognition/venus-exp-cross.md'), `---\ntitle: 跨组\n---\n\n${venusBody('跨组主题')}`, 'utf8');
+  fs.writeFileSync(path.join(root, 'docs/v1/market/cognition/market-normal-note.md'), '---\ntitle: 市场普通页\n---\n\n普通正文。\n', 'utf8');
+  const crossRes = importDirectoryToCatalog({ root, groupId: 'market-cognition' });
   assert.equal(crossRes.ok, false);
-  assert.ok(crossRes.skipped.some((s) => s.reasons.join('').includes('Venus 页必须使用对应的')));
+  assert.ok(crossRes.skipped.some((s) => s.reasons.join('').includes('Venus')));
+  const mktPartial = importDirectoryToCatalog({ root, groupId: 'market-cognition', partial: true });
+  assert.equal(mktPartial.ok, true);
+  assert.deepEqual(mktPartial.imported.map((i) => i.slug), ['market-normal-note']);
+  assert.equal(mktPartial.imported[0].route, '/market/cognition/market-normal-note');
 
   // 非 Venus 组拒绝 Venus slug 前缀
   fs.writeFileSync(path.join(root, 'docs/v1/notes/venus-exp-in-notes.md'), '正文');

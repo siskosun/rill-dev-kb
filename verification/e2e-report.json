@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-25T05:40:20.018Z",
+  "generatedAt": "2026-12-25T07:16:07.073Z",
   "nodeVersion": "v26.10.0",
-  "baseUrl": "http://127.0.0.1:4318",
+  "baseUrl": "http://127.0.0.1:4325",
   "checks": [
     {
       "name": "初始页面无 iframe（零 WebGL 上下文预占）",
@@ -19,29 +19,29 @@
       "name": "无头浏览器中压测运行帧率正常（SwiftShader 软渲染）",
       "pass": true,
       "detail": {
-        "fps": 47
+        "fps": 45
       }
     },
     {
       "name": "左侧无池模式持续大量实例化对象",
       "pass": true,
       "detail": {
-        "delta2s": 2199
+        "delta2s": 1998
       }
     },
     {
       "name": "右侧对象池稳态下大量真复用",
       "pass": true,
       "detail": {
-        "reuseDelta2s": 2188
+        "reuseDelta2s": 1983
       }
     },
     {
       "name": "右侧对象池累计新建进入平台期",
       "pass": true,
       "detail": {
-        "createDelta2s": 11,
-        "rightCreatedTotal": 1470
+        "createDelta2s": 15,
+        "rightCreatedTotal": 1474
       }
     },
     {
@@ -52,8 +52,8 @@
       "name": "压测按 R 重置后左侧累计分配数从数千级清零",
       "pass": true,
       "detail": {
-        "before": 4237,
-        "after": 247
+        "before": 3856,
+        "after": 319
       }
     },
     {
@@ -73,7 +73,7 @@
       "pass": true,
       "detail": {
         "fromX": 480,
-        "toX": 333
+        "toX": 356
       }
     },
     {
@@ -113,6 +113,10 @@
           "/components/demos",
           "/guide/performance",
           "/api/classes/object-pool.ObjectPool",
+          "/venus/venus-exp-content-matching-first-play",
+          "/venus/venus-exp-new-tie-generation",
+          "/venus/venus-exp-game-role-transition",
+          "/venus/venus-exp-voice-room-game-migration",
           "/api/interfaces/object-pool.ObjectPoolOptions"
         ]
       }
@@ -126,6 +130,10 @@
           "/components/demos",
           "/guide/performance",
           "/api/classes/object-pool.ObjectPool",
+          "/venus/venus-exp-content-matching-first-play",
+          "/venus/venus-exp-new-tie-generation",
+          "/venus/venus-exp-game-role-transition",
+          "/venus/venus-exp-voice-room-game-migration",
           "/api/interfaces/object-pool.ObjectPoolOptions"
         ]
       }
@@ -190,18 +198,25 @@
       }
     },
     {
-      "name": "Venus 工作室组标题链接到入口页、市场分析嵌套为其子组且不再出现在顶层",
+      "name": "市场分析为根目录顶层组（链接到入口页）且包含四个子目录，Venus 下不再有市场子组",
       "pass": true,
       "detail": {
         "found": true,
-        "href": "/venus/venus-home",
+        "href": "/market/market-home",
         "collapsedRows": "0fr",
-        "childCount": 1,
-        "topLevelMarket": false
+        "childGroupTexts": [
+          "🧭 统一市场认知",
+          "🗂️ 历史数据与经验",
+          "🌍 资产复用与世界书",
+          "🔌 数据接口与取数"
+        ],
+        "venusHref": "/venus/venus-home",
+        "venusHasMarket": false,
+        "topLevelMarketCount": 1
       }
     },
     {
-      "name": "含子目录的 Venus 组默认折叠（grid-template-rows 为 0fr）",
+      "name": "含四个子目录的市场分析组默认折叠（grid-template-rows 为 0fr）",
       "pass": true,
       "detail": {
         "collapsedRows": "0fr"

@@ -14,8 +14,9 @@ description: 在 Rill 知识库中新增或修改文档页面、修改标题摘�
    - 页面项（`type: "page"`）由工具维护 `slug`、`file`（相对 `docs/v1/` 的文件路径）、`route`、`title`、`emoji`、`summary`、`createdAt`、`updatedAt`。
    - 外链项（`type: "link"`）包含 `id`、`url`（仅允许 `http://` 或 `https://`，禁止 `javascript:` 等伪协议）、`title`、`emoji`、`summary`。
 2. **正文内容**：仍是 `docs/v1/<分组dir>/<slug>.md`（新建默认 `.md`）文件。
-3. **自动生成文件（禁止手改）**：`docs/v1/index.mdx`（主页分组标题与卡片引用）和各分组目录的 `_meta.json` 都由 `portal.mjs` 根据 `catalog.json` 生成；`rspress.config.ts` 的侧边栏在构建时读取 `catalog.json`，并由 `theme/sidebar-tree.ts` **按 `dir` 路径前缀自动推导父子关系**（如 `venus/market` 自动挂在 `venus` 下，无需改 `rspress.config.ts` 写死拼接；组目录有子目录或超过 10 篇时默认折叠，组标题点击直达该组首个页面并展开）。主页卡片在组含子目录或超过 8 篇时只先展示前 6 篇，提供「查看全部」展开按钮。
-4. **TypeDoc API 目录不纳管**：`docs/v1/api/` 是 TypeDoc 从 `components/*.ts` 自动生成的，不要往 `catalog.json` 塞 API 自动生成页。
+3. **自动生成文件（禁止手改）**：`docs/v1/index.mdx`（主页分组标题与卡片引用）和各分组目录的 `_meta.json` 都由 `portal.mjs` 根据 `catalog.json` 生成；`rspress.config.ts` 的侧边栏在构建时读取 `catalog.json`，并由 `theme/sidebar-tree.ts` **按 `dir` 路径前缀自动推导父子关系**（如 `market/cognition` 自动挂在顶层 `market` 下，无需改 `rspress.config.ts` 写死拼接；组目录有子目录或超过 10 篇时默认折叠，组标题点击直达该组首个页面并展开）。主页卡片在组含子目录或超过 8 篇时只先展示前 6 篇，提供「查看全部」展开按钮。
+4. **Venus 与市场分析的边界**：`venus` 组只放 `venus-exp-`/`venus-project-` 前缀的经验/项目记录（强制四行元信息与一主题一页），非 `venus-` slug 不能进 `venus`，`venus-` slug 也不能进其它组。市场分析已迁出为**根目录顶层独立板块**：父组 `market`（`dir: 'market'`，入口页 `market-home`）下有 `market-cognition`（统一市场认知）、`market-history`（历史数据与经验）、`market-assets`（资产复用与世界书）、`market-data`（数据接口与取数）四个子组。往市场板块写内容时选择对应子组 id 作为 `--group`，slug 建议以 `market-` 开头保证全库唯一（不要用 `venus-` 前缀），正文用普通 Markdown；内部敏感经营数值与密钥不入公开仓库，通过数据接口页登记的受控接口查询。
+5. **TypeDoc API 目录不纳管**：`docs/v1/api/` 是 TypeDoc 从 `components/*.ts` 自动生成的，不要往 `catalog.json` 塞 API 自动生成页。
 
 ## 标准操作命令（在仓库根目录执行）
 
@@ -40,7 +41,7 @@ node scripts/portal.mjs edit-link --id link-phaser-io-xxx --group links --title 
 # 批量登记：文件已写入 docs/v1/<dir>/ 目录但尚未进 catalog 时，用校验式 import（不改动原 .md/.mdx 字节）：
 node scripts/portal.mjs import --group venus --dry-run       # 1) 先 dry-run 预检（只读，不写盘）
 node scripts/portal.mjs import --group venus                 # 2) 默认整批事务：全部通过才写 catalog，任一失败整批不写并退出码 1
-node scripts/portal.mjs import --dir venus/market --partial  # 可选 --partial 只导通过项、--dir 按目录指定组
+node scripts/portal.mjs import --dir market/cognition --partial  # 可选 --partial 只导通过项、--dir 按目录指定组
 
 # 需要新建一个带目录的新分组时，可先用 CLI 建页（或直接在 catalog 编辑后用 sync 派生）：
 # 添加完成后同步生成主页与 _meta.json（add/update 命令内部已自动执行，无需重复跑）
@@ -55,7 +56,7 @@ node scripts/portal.mjs sync
 2. **上传附件**：调用 `POST <站点前缀>/api/agent/upload`（Content-Type: application/octet-stream，Body 为文件原始字节，文件名放 `?filename=<encodeURIComponent(文件名)>`），支持 zip/pdf/md/txt/png/jpg/jpeg/webp、最大 20MB。返回的 `attachment.markdownSnippet` 直接写进页面正文 `content`。
 3. **正文链接写标准 Markdown 即可**：站点已内置附件链接插件，`[下载 xx](/attachments/xx.zip)` 在构建时会自动加 base 前缀与 `download` 属性。不要手写 `/kb/` 前缀，也不要写 `<a href="../...">`。
 4. **读取与保存**：读取源正文用 `GET <站点前缀>/api/agent/page?group=<groupId>&slug=<slug>`；保存用 `POST <站点前缀>/api/agent/save`（`kind: 'page'` 或 `kind: 'link'`）。返回 `ok=true` 且 `published=true` 即已上线。
-5. **批量导入本地已就绪的页面（线上场景）**：若文件已经在目标仓库工作区（例如 Agent 有服务器或共享工作区写文件权限、但没有 GitHub 权限），调用 `POST <站点前缀>/api/agent/import`（Bearer 写令牌，`Content-Type: application/json`），Body 为 `{ "groupId": "venus", "dryRun": true }` 先预检，再传 `{ "groupId": "venus" }` 正式导入。校验在毫秒级完成、不过构建试错；默认整批事务失败返回 400 且 catalog 零改动。服务端会在 `enqueueSave` 串行队列里完成写 catalog、本地 commit、构建切换 `current` release 并调度后台 Git 同步（**不要在运行中的服务器 `/opt/rill-dev-kb/repo` 手工跑写模式 `portal.mjs import`**，那会绕过服务串行队列且不构建发布）。Venus 分组导入同样强制四行元信息、一主题一页、`venus-`/`venus-market-` 前缀与「已合并」6 行短格式；失败的 `skipped` 会给出每篇具体原因，不要试图用 `autoDiscover` 绕过治理。
+5. **批量导入本地已就绪的页面（线上场景）**：若文件已经在目标仓库工作区（例如 Agent 有服务器或共享工作区写文件权限、但没有 GitHub 权限），调用 `POST <站点前缀>/api/agent/import`（Bearer 写令牌，`Content-Type: application/json`），Body 为 `{ "groupId": "venus", "dryRun": true }` 先预检，再传 `{ "groupId": "venus" }` 正式导入。校验在毫秒级完成、不过构建试错；默认整批事务失败返回 400 且 catalog 零改动。服务端会在 `enqueueSave` 串行队列里完成写 catalog、本地 commit、构建切换 `current` release 并调度后台 Git 同步（**不要在运行中的服务器 `/opt/rill-dev-kb/repo` 手工跑写模式 `portal.mjs import`**，那会绕过服务串行队列且不构建发布）。导入到 `venus` 组会强制四行元信息、一主题一页、`venus-exp-`/`venus-project-` 前缀与「已合并」6 行短格式；导入到 `market` 及 `market-*` 子组则使用普通 slug 与普通 Markdown（仍禁止 `venus-` 前缀混入）。失败的 `skipped` 会给出每篇具体原因，不要试图用 `autoDiscover` 绕过治理。
 6. 这些令牌只能调用 `/api/agent/*` 与静态读取，不能用于管理接口（`/api/admin/*`，包括 `/api/admin/import`）；401 表示令牌过期、吊销或归属管理员已被移出名单。
 
 ## 编辑后必做校验

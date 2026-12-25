@@ -104,6 +104,7 @@ export default defineConfig({
       { text: '首页', link: '/', activeMatch: '^/$' },
       { text: '开发指南', link: '/guide/getting-started', activeMatch: '^/guide/' },
       { text: '组件与示例', link: '/components/demos', activeMatch: '^/components/' },
+      { text: '市场分析', link: '/market/market-home', activeMatch: '^/market/' },
       { text: 'API 参考', link: '/api/', activeMatch: '^/api/' },
       { text: '管理', link: '/admin', activeMatch: '^/admin' },
     ],

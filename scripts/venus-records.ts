@@ -2,11 +2,10 @@ import type { PortalCatalog, PortalPageItem } from '../theme/portal-shared.ts';
 import { extractBodyForEditor } from '../theme/portal-shared.ts';
 
 const mergedSummary = '已合并，请查看保留页。';
-const guides = new Set(['venus-home', 'venus-maintenance', 'venus-market-home']);
+const guides = new Set(['venus-home', 'venus-maintenance']);
 const states: Record<string, Set<string>> = {
   经验: new Set(['现行', '待确认', '历史', '已合并']),
   项目: new Set(['进行中', '已完成', '已停止', '已合并']),
-  市场分析: new Set(['现行', '待确认', '历史', '已合并']),
 };
 
 type Entry = { item: PortalPageItem; kind: string; topic: string; state: string; target?: string };
@@ -29,14 +28,14 @@ function fields(raw: string, item: PortalPageItem, problems: string[]): Entry | 
     problems.push(item.slug + ' 的类型或状态不合法');
     return null;
   }
-  const prefix = kind === '经验' ? 'venus-exp-' : kind === '项目' ? 'venus-project-' : 'venus-market-';
+  const prefix = kind === '经验' ? 'venus-exp-' : 'venus-project-';
   if (!item.slug.startsWith(prefix)) {
     problems.push(item.slug + ' 的 slug 与类型不匹配');
   }
   if (!norm(topic)) problems.push(item.slug + ' 的主题不能为空');
   let target: string | undefined;
   if (state === '已合并') {
-    const m = /^- 转至[:：]\s*\[[^\]]+\]\((\/venus\/(?:market\/)?[a-z0-9-]+)\)\s*$/.exec(lines[4] || '');
+    const m = /^- 转至[:：]\s*\[[^\]]+\]\((\/venus\/[a-z0-9-]+)\)\s*$/.exec(lines[4] || '');
     if (!m) problems.push(item.slug + ' 已合并记录须有直达目标链接「转至」');
     else target = m[1];
     // 合并页只是旧地址/旧术语的短入口，不能在检索结果再次传播旧做法。
@@ -59,9 +58,9 @@ export function checkVenusRecords(catalog: PortalCatalog, read: (item: PortalPag
   for (const group of catalog.groups) {
     for (const item of group.items) {
       if (item.type !== 'page') continue;
-      const inVenus = group.id === 'venus' || group.id === 'venus-market';
-      const expectedGroup = item.slug.startsWith('venus-market-') ? 'venus-market' : item.slug.startsWith('venus-') ? 'venus' : null;
-      if (expectedGroup ? expectedGroup !== group.id : inVenus) {
+      const inVenus = group.id === 'venus';
+      const isVenusSlug = item.slug.startsWith('venus-');
+      if (isVenusSlug ? !inVenus : inVenus) {
         problems.push(item.slug + ' 不可跨 Venus 分组或复用 Venus 前缀');
         continue;
       }

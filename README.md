@@ -45,13 +45,16 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 - `portal/catalog.json` 是分组、页面条目与外部链接的**目录单一源**；它驱动主页卡片与左侧侧边栏。
 - 主页 `docs/v1/index.mdx`（`<PortalHero>`、各组 `<PortalGroupGrid>`、`<PortalApiSummary>`）与各目录 `_meta.json` 由 `npm run sync:portal`（以及每次 CLI/桥保存）自动生成；`npm run check:portal` 校验一致性和漏登记孤儿页面。
 - 侧边栏通过 `rspress.config.ts` 内的本地插件 `portalCatalogSidebarPlugin` 在每次 `config` 钩子里**用 `fs.readFileSync` 从磁盘实时读取 `catalog.json`** 重建，避开 Rsbuild `loadConfig` 把静态 import 的 JSON 内联进配置缓存导致改目录不刷新的问题。
-- **多级目录自动成树（`theme/sidebar-tree.ts`）**：侧边栏父子关系完全由 `group.dir` 前缀推导（如 `venus/market` 自动成为 `venus` 的子组，不再在 `rspress.config.ts` 写死 id 拼接），组内直属条目在前、子目录组在后；有子目录或超过 10 篇的组默认折叠，组标题 `link` 指向该组首个页面（Rspress 首次点击导航并展开）。主页在组有子目录或超过 8 篇时先展示前 6 篇卡片并提供「查看全部 N 篇」前端展开按钮；`/admin` 列表超过 50 条自动分页。
+- **多级目录自动成树（`theme/sidebar-tree.ts`）**：侧边栏父子关系完全由 `group.dir` 前缀推导（如 `market/cognition` 自动成为 `market` 的子组，不在 `rspress.config.ts` 写死 id 拼接），组内直属条目在前、子目录组在后；有子目录或超过 10 篇的组默认折叠，组标题 `link` 指向该组首个页面（Rspress 首次点击导航并展开）。主页在组有子目录或超过 8 篇时先展示前 6 篇卡片并提供「查看全部 N 篇」前端展开按钮；`/admin` 列表超过 50 条自动分页。
+- **独立的知识空间分组**：
+  - `Venus 工作室`（`group.id = 'venus'`，目录 `docs/v1/venus/`）：只维护「经验」（`venus-exp-`）与「项目」（`venus-project-`）两类记录，强制四行元信息、一主题一页与已合并短格式；`venus-` 前缀 slug 只能放在该组。
+  - `市场分析`（`group.id = 'market'`，目录 `docs/v1/market/`）：根目录顶层独立市场知识库，侧边栏顶层组 + 顶部导航项直达 `/market/market-home`。下设四个子目录组：`market-cognition`（统一市场认知，`market/cognition`）、`market-history`（历史数据与经验，`market/history`）、`market-assets`（资产复用与世界书，`market/assets`，含独立「世界书入口」页）、`market-data`（数据接口与取数，`market/data`，含真实只读数据查询入口登记表与 `docs/public/market/data-interfaces.json` 机器可读清单）。市场各组使用普通 slug 与普通 Markdown，不走 Venus 前缀和四行格式校验；市场页中的 `- 类型：...` 仅作普通说明文字。
 
 ### 批量导入（校验式 import，替代绕检 autoDiscover）
 
 当大量 `.md`/`.mdx` 已写入某个分组目录（如 `docs/v1/venus/` 或新建的子目录组 `docs/v1/venus/competitor/`），需要一次性登记进目录时，用**校验式导入**保持 `catalog.json` 唯一权威源和 Venus 治理规则不被绕过：
 
-- **CLI（本地仓库）**：`node scripts/portal.mjs import --group <groupId或名称> --dry-run` 先预检；通过后执行 `node scripts/portal.mjs import --group <groupId>`（也支持 `--dir venus/market`、`--partial`、`--json`、`--root <本地仓库路径>`）。**不改动原 `.md`/`.mdx` 文件字节**（自动读 frontmatter `title`/`description` 或首个 H1 作为标题），只原子写入 `catalog.json` 与派生文件，不做 git 操作。
+- **CLI（本地仓库）**：`node scripts/portal.mjs import --group <groupId或名称> --dry-run` 先预检；通过后执行 `node scripts/portal.mjs import --group <groupId>`（也支持 `--dir market/cognition`、`--partial`、`--json`、`--root <本地仓库路径>`）。**不改动原 `.md`/`.mdx` 文件字节**（自动读 frontmatter `title`/`description` 或首个 H1 作为标题），只原子写入 `catalog.json` 与派生文件，不做 git 操作。
 - **事务与校验**：默认整批事务——任一文件不合规（slug 非法/同名双文件/跨组 slug 冲突/标题超长/Venus 元信息缺失或重复主题或合并格式错误等）则**整批不写盘**并逐文件返回原因；`--partial` 才只导入通过项。基线已有非导入可修复的不一致（如已登记页源文件缺失）会拒绝导入；写入后再次跑一致性校验，异常自动回滚。
 - **线上 HTTP（在服务端 `enqueueSave` 串行队列内执行，与网页保存/Git 后台同步不并发）**：`POST /kb/api/agent/import`（Agent 写令牌 Bearer）和 `POST /kb/api/admin/import`（飞书管理员 session + CSRF），Body `{ "groupId": "venus", "dryRun": true }` 先毫秒级预检，再正式提交。正式导入成功后在队列内本地 commit → 构建（全部为 `.md` 且有 demo/API 产物时走 `content-only` 快路径，含 `.mdx` 走完整流水线）→ 原子切换 `current` release → 调度后台 Git 推送。`dryRun` 或目录无新文件时不构建、秒级返回。
 - **运维红线**：**不要在运行中的服务器 `/opt/rill-dev-kb/repo` 手工执行写模式 `portal.mjs import`**（会绕过服务串行队列、构建切换与后台 Git 推送）；线上批量登记一律走上述 HTTP 接口。
@@ -111,7 +114,7 @@ npm run verify           # 完整 9 阶段门禁（提交前 / CI 必跑）
 ## 浏览器验证证据与复现
 
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
-- `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，40 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接、Venus 子目录自动嵌套与默认折叠及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
+- `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，40 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接、市场分析顶层组四子目录嵌套与默认折叠及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
 - `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，52 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 + 本地 bare Git 远端 + 真实 Chrome 与真实构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
 

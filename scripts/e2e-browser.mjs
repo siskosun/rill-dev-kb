@@ -223,32 +223,38 @@ try {
     { fw: guideSidebarInfo.fw, childFw: guideSidebarInfo.childFw },
   );
 
-  const venusTreeInfo = await page.evaluate(() => {
+  const marketTreeInfo = await page.evaluate(() => {
     const topHeaders = [...document.querySelectorAll('a.rp-sidebar-group[data-depth="0"]')];
+    const marketHead = topHeaders.find((a) => a.textContent.includes('市场分析'));
     const venusHead = topHeaders.find((a) => a.textContent.includes('Venus 工作室'));
-    if (!venusHead) return { found: false };
-    const body = venusHead.nextElementSibling;
-    const childMarketHeaders = body
-      ? [...body.querySelectorAll('a.rp-sidebar-group')].filter((el) => el.textContent.includes('市场分析'))
-      : [];
-    const topLevelMarket = topHeaders.some((a) => a.textContent.includes('市场分析'));
+    if (!marketHead || !venusHead) return { found: false };
+    const body = marketHead.nextElementSibling;
+    const childGroupTexts = body ? [...body.querySelectorAll('a.rp-sidebar-group[data-depth="1"]')].map((el) => el.textContent) : [];
+    const venusBody = venusHead.nextElementSibling;
+    const venusHasMarket = venusBody ? [...venusBody.querySelectorAll('.rp-sidebar-group')].some((el) => el.textContent.includes('市场分析')) : true;
     return {
       found: true,
-      href: new URL(venusHead.href, location.href).pathname,
+      href: new URL(marketHead.href, location.href).pathname,
       collapsedRows: body ? body.style.gridTemplateRows : '',
-      childCount: childMarketHeaders.length,
-      topLevelMarket,
+      childGroupTexts,
+      venusHref: new URL(venusHead.href, location.href).pathname,
+      venusHasMarket,
+      topLevelMarketCount: topHeaders.filter((a) => a.textContent.includes('市场分析')).length,
     };
   });
   assert(
-    venusTreeInfo.found && venusTreeInfo.href.endsWith('/venus/venus-home') && venusTreeInfo.childCount >= 1 && !venusTreeInfo.topLevelMarket,
-    'Venus 工作室组标题链接到入口页、市场分析嵌套为其子组且不再出现在顶层',
-    venusTreeInfo,
+    marketTreeInfo.found
+      && marketTreeInfo.topLevelMarketCount === 1
+      && marketTreeInfo.href.endsWith('/market/market-home')
+      && marketTreeInfo.childGroupTexts.length === 4
+      && !marketTreeInfo.venusHasMarket,
+    '市场分析为根目录顶层组（链接到入口页）且包含四个子目录，Venus 下不再有市场子组',
+    marketTreeInfo,
   );
   assert(
-    venusTreeInfo.collapsedRows === '0fr',
-    '含子目录的 Venus 组默认折叠（grid-template-rows 为 0fr）',
-    { collapsedRows: venusTreeInfo.collapsedRows },
+    marketTreeInfo.collapsedRows === '0fr',
+    '含四个子目录的市场分析组默认折叠（grid-template-rows 为 0fr）',
+    { collapsedRows: marketTreeInfo.collapsedRows },
   );
 
   await page.goto(`${BASE}/guide/pinned-docs`, { waitUntil: 'networkidle' });

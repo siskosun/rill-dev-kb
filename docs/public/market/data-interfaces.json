@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-25",
+  "scope": "market",
+  "note": "市场知识库数据接口元数据清单（不含密钥、不含内部敏感数值）。新增已验证接口时同步更新本文件与 /market/data/market-data-home 页面登记表。",
+  "interfaces": [
+    {
+      "id": "wanba-odps-maxcompute",
+      "name": "玩吧 ODPS 数据仓库（MaxCompute）",
+      "type": "sql_query",
+      "status": "available_internal",
+      "entry": "odps-agent (CLI on authorized host)",
+      "entryDetail": "SQL 从文件读取并配合 dw-wb-agents 口径预检；只读查询，结果落本地文件",
+      "auth": "intranet + local authorized ODPS account",
+      "granularity": "per-table partition (typically daily dt)",
+      "docRoute": "/market/data/market-data-home"
+    },
+    {
+      "id": "wanba-ads-report",
+      "name": "玩吧广告平台报表",
+      "type": "report_dataset",
+      "status": "available_internal",
+      "entry": "https://ads.wb-intra.com/",
+      "entryDetail": "按绝对日期只读导出花费、曝光、点击、激活或注册；不可改预算/素材/投放",
+      "auth": "intranet access",
+      "granularity": "daily by channel/creative",
+      "docRoute": "/market/data/market-data-home"
+    },
+    {
+      "id": "rill-kb-markdown",
+      "name": "巴吉度知识库 Markdown / llms.txt 读取接口",
+      "type": "http_read_api",
+      "status": "available",
+      "entry": "https://wbgameshelf.dynv6.net/kb/",
+      "entryDetail": "GET /kb/<route>.md 或 /kb/llms.txt；路径前缀按路由加 /kb",
+      "auth": "feishu session cookie OR Bearer read token (or agent write token for static files)",
+      "granularity": "per published page",
+      "docRoute": "/market/data/market-data-home"
+    }
+  ]
+}

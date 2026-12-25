@@ -112,7 +112,7 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 - **入口**：
   - `POST /kb/api/agent/import`：Agent 写令牌 `Authorization: Bearer <rkb_pat_...>`（旧只读 `KB_AGENT_API_TOKEN` 返回 401）。
   - `POST /kb/api/admin/import`：飞书管理员会话 Cookie + `Origin` + `X-Wanba: admin` + `X-Wanba-CSRF`；Bearer 令牌调此接口返回 401，普通员工/非管理员 403。
-  - Body 为 JSON（`Content-Type: application/json`，受普通 `/kb` 2MB 请求体上限约束，远够用）：`groupId`（分组 id 或名称）或 `dir`（分组目录如 `venus` / `venus/market`）二选一；`dryRun`（默认 `false`）；`partial`（默认 `false` 整批事务）。
+  - Body 为 JSON（`Content-Type: application/json`，受普通 `/kb` 2MB 请求体上限约束，远够用）：`groupId`（分组 id 或名称）或 `dir`（分组目录如 `venus`、`market` 或 `market/cognition`）二选一；`dryRun`（默认 `false`）；`partial`（默认 `false` 整批事务）。
 - **执行语义**：
   - `dryRun: true`：只读预检，不写 catalog、不 commit、不构建，HTTP 200 返回 `imported`（本次可导入清单）与 `skipped`（逐文件 `reasons`）。该预检有独立限速桶（120 次/10 分钟）。
   - 正式调用：在服务端 `enqueueSave` 串行队列内执行（与网页保存、后台 Git `pull --rebase`/`push` 严格串行）。默认整批事务：只要有一个候选文件不合规（slug/双文件/跨组冲突/Venus 元信息、主题重复或已合并格式错误等），直接返回 **HTTP 400 且 catalog 零写入、不触发构建**，并附 `skipped` 明细。基线已有非导入可修复漂移（如已登记页缺源文件）同样拒绝。

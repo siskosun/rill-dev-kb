@@ -96,9 +96,9 @@ describe(`Rspress 2.2.0 中文搜索回归（单版本，outDir=${outDir}, base=
     assert.ok(records.some((i) => i.link.split('#')[0] === '/venus/venus-maintenance'));
   });
 
-  it('市场分析与投放效果能够定位到 Venus 子目录', async () => {
+  it('市场分析与投放效果能够定位到根级市场分析入口页', async () => {
     const after = await enhancedSearch(pages, '市场分析 投放效果');
-    assert.ok(after.some((i) => i.link.split('#')[0] === '/venus/market/venus-market-home'));
+    assert.ok(after.some((i) => i.link.split('#')[0] === '/market/market-home'), JSON.stringify(after.map((i) => i.link)));
   });
 
   it('默认结果带 #锚点 时合并后同一页面也只出现一次（防重复回归）', async () => {

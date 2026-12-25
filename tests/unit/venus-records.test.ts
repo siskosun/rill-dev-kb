@@ -12,7 +12,8 @@ const seed: PortalCatalog = {
   groups: [
     { id: 'guide', title: '指南', icon: '📄', dir: 'guide', showOnHome: true, items: [] },
     { id: 'venus', title: 'Venus 工作室', icon: '📚', dir: 'venus', showOnHome: true, items: [] },
-    { id: 'venus-market', title: '市场分析', icon: '📊', dir: 'venus/market', showOnHome: false, items: [] },
+    { id: 'market', title: '市场分析', icon: '📈', dir: 'market', showOnHome: true, items: [] },
+    { id: 'market-cognition', title: '统一市场认知', icon: '🧭', dir: 'market/cognition', showOnHome: true, items: [] },
   ],
 };
 const body = (topic: string, state = '现行', extra = '') =>
@@ -108,21 +109,20 @@ test('合并入口必须删去旧正文并更新摘要，直接改源文件也�
   assert.ok(checkPortalConsistency(root).some((e) => e.includes('合并页摘要')));
 });
 
-test('市场分析使用真实子目录，按产品、渠道、时期保存且不能跨分组误写', (t) => {
+test('市场分析迁出为独立顶层分组后走普通页面规则，Venus 前缀与分组严格隔离', (t) => {
   const root = fixture(t);
-  const report = (slug: string, title: string, topic: string) =>
-    payload(slug, title, `- 类型：市场分析\n- 主题：${topic}\n- 状态：现行\n- 来源：虚构测试\n\n测试投放分析。`, 'venus-market');
-  const first = report('venus-market-demo-202611', '示例产品十一月投放', '示例产品/渠道甲/2026-11/投放效果');
-  assert.equal(validate(root, first).valid, true);
-  assert.equal(applySavePayload(first, root).route, '/venus/market/venus-market-demo-202611');
-  assert.ok(fs.existsSync(path.join(root, 'docs/v1/venus/market/venus-market-demo-202611.md')));
-  const second = report('venus-market-demo-202612', '示例产品十二月投放', '示例产品/渠道甲/2026-12/投放效果');
-  assert.equal(validate(root, second).valid, true);
-  applySavePayload(second, root);
-  const priorDuplicate = { ...first, slug: 'venus-market-duplicate', title: '重复十一月' };
-  assert.equal(validate(root, priorDuplicate).valid, false);
-  assert.throws(() => applySavePayload(priorDuplicate, root), /重复主题/);
-  assert.throws(() => applySavePayload({ ...first, groupId: 'venus' }, root), /Venus/);
-  assert.throws(() => resolvePageSourceAbsPath(root, 'venus/market/../../outside.md'), /非法/);
+  const p = payload('market-cohort-note', '成熟队列口径说明', '## 口径\n\n普通 Markdown 正文，不需要 Venus 四行元信息。', 'market-cognition');
+  assert.equal(validate(root, p).valid, true);
+  assert.equal(applySavePayload(p, root).route, '/market/cognition/market-cohort-note');
+  assert.ok(fs.existsSync(path.join(root, 'docs/v1/market/cognition/market-cohort-note.md')));
+
+  const legacyMarketType = payload('venus-exp-mkt', '市场类', '- 类型：市场分析\n- 主题：投放\n- 状态：现行\n- 来源：测试\n\n正文', 'venus');
+  assert.equal(validate(root, legacyMarketType).valid, false);
+  assert.throws(() => applySavePayload(legacyMarketType, root), /类型或状态不合法/);
+  assert.throws(() => applySavePayload(payload('venus-market-legacy', '旧市场前缀', '正文', 'market'), root), /Venus/);
+  assert.throws(() => applySavePayload(payload('venus-exp-in-mkt', 'Venus前缀进市场组', body('主题x'), 'market'), root), /Venus/);
+  assert.throws(() => applySavePayload({ ...p, slug: 'ordinary-in-venus', groupId: 'venus' }, root), /Venus/);
+  assert.throws(() => resolvePageSourceAbsPath(root, 'market/cognition/../../outside.md'), /非法/);
+  assert.ok(resolvePageSourceAbsPath(root, 'market/cognition/sub/deep-note.md').endsWith(path.join('docs', 'v1', 'market', 'cognition', 'sub', 'deep-note.md')));
   assert.deepEqual(checkPortalConsistency(root), []);
 });

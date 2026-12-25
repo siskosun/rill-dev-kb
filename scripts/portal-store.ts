@@ -52,7 +52,7 @@ export function writeCatalogAndDerived(nextCatalog: PortalCatalog, root = projec
 export function resolvePageSourceAbsPath(root: string, relFile: string): string {
   const normalized = relFile.replace(/\\/g, '/');
   if (!/^(?:[a-z0-9][a-z0-9-]*\/)+[a-z0-9][a-z0-9-]*\.mdx?$/.test(normalized)) {
-    throw new Error(`非法的页面相对路径（须为 分组目录/页面名.md，支持多级小写连字符目录如 venus/market/页面名.md）: ${relFile}`);
+    throw new Error(`非法的页面相对路径（须为 分组目录/页面名.md，支持多级小写连字符目录如 market/cognition/页面名.md）: ${relFile}`);
   }
   const docsRoot = path.resolve(root, 'docs', 'v1') + path.sep;
   const abs = path.resolve(root, 'docs', 'v1', normalized);

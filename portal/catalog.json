@@ -3,7 +3,7 @@
     "icon": "📘",
     "title": "巴吉度知识库",
     "subtitle": "Phaser 4 + TypeScript · 人机共用研发知识库",
-    "summary": "汇总 Rill（Phaser 4 + TypeScript）技术文档、游戏模板规范、可复用组件 API、可试玩案例与常用外部链接。所有正式内容由 Git 仓库统一管理，AI Agent 与管理员通过同一份源文件编辑维护。"
+    "summary": "汇总 Rill（Phaser 4 + TypeScript）研发文档、组件 API 与可试玩案例，以及独立的市场分析知识库（统一市场认知、历史数据与经验、资产复用与世界书、数据接口）和 Venus 工作室经验库。"
   },
   "groups": [
     {
@@ -120,6 +120,128 @@
           "summary": "对象池分配压测与弹幕闪避两个可试玩 Phaser 案例，支持点击运行与释放画布。",
           "createdAt": "2026-12-24T08:00:00.000Z",
           "updatedAt": "2026-12-24T09:30:00.000Z"
+        }
+      ]
+    },
+    {
+      "id": "market",
+      "title": "市场分析",
+      "icon": "📈",
+      "dir": "market",
+      "showOnHome": true,
+      "items": [
+        {
+          "type": "page",
+          "slug": "market-home",
+          "file": "market/market-home.md",
+          "route": "/market/market-home",
+          "title": "市场分析入口",
+          "emoji": "📈",
+          "summary": "统一市场认知、历史数据与经验沉淀、资产复用（含世界书）与数据接口的市场知识库总入口。",
+          "createdAt": "2026-12-25T07:12:30.740Z",
+          "updatedAt": "2026-12-25T07:12:30.740Z"
+        }
+      ]
+    },
+    {
+      "id": "market-cognition",
+      "title": "统一市场认知",
+      "icon": "🧭",
+      "dir": "market/cognition",
+      "showOnHome": false,
+      "items": [
+        {
+          "type": "page",
+          "slug": "market-cognition-home",
+          "file": "market/cognition/market-cognition-home.md",
+          "route": "/market/cognition/market-cognition-home",
+          "title": "统一市场认知入口",
+          "emoji": "🧭",
+          "summary": "统一市场术语、归因口径、评估框架与跨团队共识，明确适用范围与版本。",
+          "createdAt": "2026-12-25T07:12:30.740Z",
+          "updatedAt": "2026-12-25T07:12:30.740Z"
+        },
+        {
+          "type": "page",
+          "slug": "market-acquisition-attribution",
+          "file": "market/cognition/market-acquisition-attribution.md",
+          "route": "/market/cognition/market-acquisition-attribution",
+          "title": "游戏投放效果：归因口径与成熟队列",
+          "emoji": "📈",
+          "summary": "历史投放分析中共同队列、归属与标签异常的检查经验；财务结果已删除。",
+          "createdAt": "2026-12-25T06:36:45.160Z",
+          "updatedAt": "2026-12-25T07:12:30.740Z"
+        }
+      ]
+    },
+    {
+      "id": "market-history",
+      "title": "历史数据与经验",
+      "icon": "🗂️",
+      "dir": "market/history",
+      "showOnHome": false,
+      "items": [
+        {
+          "type": "page",
+          "slug": "market-history-home",
+          "file": "market/history/market-history-home.md",
+          "route": "/market/history/market-history-home",
+          "title": "历史数据与经验入口",
+          "emoji": "🗂️",
+          "summary": "按产品、渠道与时期沉淀历史市场/投放数据快照与复盘经验，保留口径与适用条件。",
+          "createdAt": "2026-12-25T07:12:30.740Z",
+          "updatedAt": "2026-12-25T07:12:30.740Z"
+        }
+      ]
+    },
+    {
+      "id": "market-assets",
+      "title": "资产复用与世界书",
+      "icon": "🌍",
+      "dir": "market/assets",
+      "showOnHome": false,
+      "items": [
+        {
+          "type": "page",
+          "slug": "market-assets-home",
+          "file": "market/assets/market-assets-home.md",
+          "route": "/market/assets/market-assets-home",
+          "title": "资产复用与世界书入口",
+          "emoji": "🌍",
+          "summary": "可复用市场资产索引：世界书设定、文案与素材模板、标签库与创意框架。",
+          "createdAt": "2026-12-25T07:12:30.740Z",
+          "updatedAt": "2026-12-25T07:12:30.740Z"
+        },
+        {
+          "type": "page",
+          "slug": "market-world-book",
+          "file": "market/assets/market-world-book.md",
+          "route": "/market/assets/market-world-book",
+          "title": "世界书入口",
+          "emoji": "📖",
+          "summary": "世界书（世界观与题材设定词条库）的收录格式、版本管理与检索复用规范。",
+          "createdAt": "2026-12-25T07:12:30.740Z",
+          "updatedAt": "2026-12-25T07:12:30.740Z"
+        }
+      ]
+    },
+    {
+      "id": "market-data",
+      "title": "数据接口与取数",
+      "icon": "🔌",
+      "dir": "market/data",
+      "showOnHome": false,
+      "items": [
+        {
+          "type": "page",
+          "slug": "market-data-home",
+          "file": "market/data/market-data-home.md",
+          "route": "/market/data/market-data-home",
+          "title": "数据接口入口",
+          "emoji": "🔌",
+          "summary": "市场数据接口登记表、指标口径字典、取数 SQL/API 调用规范与鉴权说明。",
+          "createdAt": "2026-12-25T07:12:30.740Z",
+          "updatedAt": "2026-12-25T07:12:30.740Z"
         }
       ]
     },
@@ -261,37 +383,6 @@
           "summary": "语音房新游戏退热后原房、他游和既有/新配对的历史观察。",
           "createdAt": "2026-12-25T06:36:44.995Z",
           "updatedAt": "2026-12-25T06:36:44.995Z"
-        }
-      ]
-    },
-    {
-      "id": "venus-market",
-      "title": "市场分析",
-      "icon": "📈",
-      "dir": "venus/market",
-      "showOnHome": false,
-      "items": [
-        {
-          "type": "page",
-          "slug": "venus-market-home",
-          "file": "venus/market/venus-market-home.md",
-          "route": "/venus/market/venus-market-home",
-          "title": "市场分析入口",
-          "emoji": "📊",
-          "summary": "产品市场表现、竞品和投放效果分析",
-          "createdAt": "2026-12-25T04:58:44.492Z",
-          "updatedAt": "2026-12-25T04:58:44.492Z"
-        },
-        {
-          "type": "page",
-          "slug": "venus-market-acquisition-attribution",
-          "file": "venus/market/venus-market-acquisition-attribution.md",
-          "route": "/venus/market/venus-market-acquisition-attribution",
-          "title": "游戏投放效果：归因口径与成熟队列",
-          "emoji": "📈",
-          "summary": "历史投放分析中共同队列、归属与标签异常的检查经验；财务结果已删除。",
-          "createdAt": "2026-12-25T06:36:45.160Z",
-          "updatedAt": "2026-12-25T06:36:45.160Z"
         }
       ]
     },

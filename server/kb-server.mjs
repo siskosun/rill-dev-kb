@@ -719,7 +719,7 @@ export function createKbServer(options) {
     if (!groupId && !dir) {
       return {
         httpStatus: 400,
-        body: { ok: false, error: '请提供 groupId（分组 id 或名称）或 dir（分组目录路径，如 venus 或 venus/market）', imported: [], skipped: [] },
+        body: { ok: false, error: '请提供 groupId（分组 id 或名称）或 dir（分组目录路径，如 venus、market 或 market/cognition）', imported: [], skipped: [] },
       };
     }
     const partial = input.partial === true;
