@@ -24,14 +24,26 @@ describe('站点外观与版本配置约束', () => {
     assert.equal(guide.items[0].type, 'page');
     assert.equal(guide.items[0].title, '置顶文档');
     assert.equal(guide.items[0].slug, 'pinned-docs');
+    assert.equal(guide.items[1].type, 'page');
+    assert.equal(guide.items[1].title, '大模型相处指南（志超版）');
+    assert.equal(guide.items[1].slug, 'llm-guide-zhichao');
+    assert.notEqual(guide.items[1].emoji, '📌', 'emoji should not stay pin');
     const meta = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'v1', 'guide', '_meta.json'), 'utf8'));
     assert.equal(meta[0], 'pinned-docs');
+    assert.equal(meta[1], 'llm-guide-zhichao');
   });
 
   it('置顶文档正文包含三篇飞书文档的精确链接', () => {
     const md = fs.readFileSync(path.join(root, 'docs', 'v1', 'guide', 'pinned-docs.md'), 'utf8');
+    assert.ok(md.includes('[大模型相处指南（志超版）](/guide/llm-guide-zhichao)'), '缺少置顶页: 大模型相处指南（志超版）');
     assert.ok(md.includes('[vibe工程踩坑心得](https://moqipobing.feishu.cn/wiki/BZh5wQzfbiTM1WkJfJRc8DPrn8f)'), '缺少飞书链接: vibe工程踩坑心得');
     assert.ok(md.includes('[玩吧游戏选品与研发策略](https://moqipobing.feishu.cn/docx/AVCDdfX1zo8PqFxGfrhcdJOwnHz)'), '缺少飞书链接: 玩吧游戏选品与研发策略');
     assert.ok(md.includes('[AI原生互动玩法工程规范](https://moqipobing.feishu.cn/docx/DjuBdftpCogIuaxPsQDcJvE5nu4)'), '缺少飞书链接: AI原生互动玩法工程规范');
+  });
+
+  it('大模型相处指南（志超版）页面已建且正文暂为占位', () => {
+    const md = fs.readFileSync(path.join(root, 'docs', 'v1', 'guide', 'llm-guide-zhichao.md'), 'utf8');
+    assert.ok(md.includes('title: "大模型相处指南（志超版）"'), '页面标题不正确');
+    assert.ok(md.includes('正文待补充。'), '占位正文缺失');
   });
 });

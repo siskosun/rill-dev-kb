@@ -20,9 +20,20 @@
           "route": "/guide/pinned-docs",
           "title": "置顶文档",
           "emoji": "📌",
-          "summary": "研发核心参考三篇飞书文档：踩坑心得、选品与研发策略、AI 互动玩法工程规范。",
+          "summary": "置顶参考：大模型相处指南（志超版），以及踩坑心得、选品与研发策略、AI 互动玩法工程规范三篇飞书文档。",
           "createdAt": "2026-12-24T11:46:34.821Z",
-          "updatedAt": "2026-12-24T11:46:34.821Z"
+          "updatedAt": "2026-12-25T01:26:43.439Z"
+        },
+        {
+          "type": "page",
+          "slug": "llm-guide-zhichao",
+          "file": "guide/llm-guide-zhichao.md",
+          "route": "/guide/llm-guide-zhichao",
+          "title": "大模型相处指南（志超版）",
+          "emoji": "🧠",
+          "summary": "志超版大模型相处指南，正文待补充。",
+          "createdAt": "2026-12-25T01:21:22.925Z",
+          "updatedAt": "2026-12-25T01:26:43.455Z"
         },
         {
           "type": "page",
@@ -78,17 +89,6 @@
           "summary": "Agent 改 Git 源文件/CLI、管理员用 /admin 编辑页面与外链的简要说明。",
           "createdAt": "2026-12-24T09:47:44.423Z",
           "updatedAt": "2026-12-24T12:07:31.558Z"
-        },
-        {
-          "type": "page",
-          "slug": "llm-guide-zhichao",
-          "file": "guide/llm-guide-zhichao.md",
-          "route": "/guide/llm-guide-zhichao",
-          "title": "大模型相处指南（志超版）",
-          "emoji": "📌",
-          "summary": "志超版大模型相处指南，正文待补充。",
-          "createdAt": "2026-12-25T01:21:22.925Z",
-          "updatedAt": "2026-12-25T01:21:22.925Z"
         }
       ]
     },
