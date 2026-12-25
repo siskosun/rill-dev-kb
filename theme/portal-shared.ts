@@ -145,6 +145,12 @@ export function upsertPageInCatalog(
     group = existingGroup;
   }
 
+  // Venus 稳定入口不能被跨分组移动或与其他分组共用 slug。
+  const venusGroup = slug.startsWith('venus-market-') ? 'venus-market' : slug.startsWith('venus-') ? 'venus' : null;
+  if (venusGroup ? group.id !== venusGroup : group.id === 'venus' || group.id === 'venus-market') {
+    throw new Error('Venus 页必须使用对应的 venus- 或 venus-market- 前缀且保留在原分组');
+  }
+
   // 同 slug 跨分组视为移动分组：先从其他分组移除该 slug
   for (const g of next.groups) {
     if (g.id !== group.id) {

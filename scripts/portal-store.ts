@@ -10,6 +10,8 @@ import {
   type PortalCatalog,
 } from '../theme/portal-shared.ts';
 
+import { checkVenusRecords } from './venus-records.ts';
+
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function catalogPath(root = projectRoot) {
@@ -49,8 +51,8 @@ export function writeCatalogAndDerived(nextCatalog: PortalCatalog, root = projec
 
 export function resolvePageSourceAbsPath(root: string, relFile: string): string {
   const normalized = relFile.replace(/\\/g, '/');
-  if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\.mdx?$/.test(normalized)) {
-    throw new Error(`非法的页面相对路径（须为 分组目录/页面名.md 形式）: ${relFile}`);
+  if (!/^(?:[a-z0-9][a-z0-9-]*|venus\/market)\/[a-z0-9][a-z0-9-]*\.mdx?$/.test(normalized)) {
+    throw new Error(`非法的页面相对路径（须为 分组目录/页面名.md 或 venus/market/页面名.md 形式）: ${relFile}`);
   }
   const docsRoot = path.resolve(root, 'docs', 'v1') + path.sep;
   const abs = path.resolve(root, 'docs', 'v1', normalized);
@@ -108,6 +110,12 @@ export function applySavePayload(payload: Record<string, unknown>, root = projec
     }
 
     const md = renderPageMarkdown(finalItem, content);
+    if (finalItem.slug.startsWith('venus-') || prevFile?.startsWith('venus/') || finalItem.file.startsWith('venus/')) {
+      const problems = checkVenusRecords(finalCatalog, (entry) =>
+        entry.slug === finalItem.slug ? md : fs.readFileSync(resolvePageSourceAbsPath(root, entry.file), 'utf8'),
+      );
+      if (problems.length) throw new Error(problems.join('；'));
+    }
     writeFileAtomic(resolvePageSourceAbsPath(root, finalItem.file), md);
     if (prevFile && prevFile !== finalItem.file) {
       // 跨分组移动时移除旧位置的源文件，避免遗留孤儿页面触发一致性门禁
@@ -212,5 +220,8 @@ export function checkPortalConsistency(root = projectRoot) {
       }
     }
   }
+  problems.push(...checkVenusRecords(catalog, (entry) =>
+    fs.readFileSync(resolvePageSourceAbsPath(root, entry.file), 'utf8'),
+  ));
   return problems;
 }

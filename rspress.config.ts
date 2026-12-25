@@ -16,7 +16,9 @@ function readCatalogFresh(): PortalCatalog {
 }
 
 function buildSidebarFromCatalog(catalog: PortalCatalog) {
-  const catalogSidebarGroups = catalog.groups.map((g) => ({
+  type SidebarGroup = { text: string; collapsible: boolean; collapsed: boolean; items: Array<{ text: string; link: string } | SidebarGroup> };
+  const groups = catalog.groups.map((g): SidebarGroup & { id: string } => ({
+    id: g.id,
     text: `${g.icon} ${g.title}`,
     collapsible: true,
     collapsed: false,
@@ -26,6 +28,10 @@ function buildSidebarFromCatalog(catalog: PortalCatalog) {
         : { text: `${item.emoji} ${item.title}`, link: item.route },
     ),
   }));
+  const venus = groups.find((g) => g.id === 'venus');
+  const market = groups.find((g) => g.id === 'venus-market');
+  if (venus && market) venus.items.push(market);
+  const catalogSidebarGroups = groups.filter((g) => !venus || g.id !== 'venus-market').map(({ id, ...g }) => g);
 
   return {
     '/': [
