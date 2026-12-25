@@ -35,6 +35,7 @@ function detectBrowserPath() {
 
 const ADMIN_OPEN_ID = 'ou_e2e_admin_zhangsan';
 const EMP_OPEN_ID = 'ou_e2e_employee_lisi';
+const MKT_ONLY_EDITOR_OPEN_ID = 'ou_e2e_market_editor_zhao';
 const APP_SECRET = 'e2e-mock-feishu-app-secret-0123456789';
 const AGENT_TOKEN = 'e2e_agent_bearer_token_abcdef0123456789';
 
@@ -127,6 +128,7 @@ function startMockFeishu() {
     users: {
       [ADMIN_OPEN_ID]: { open_id: ADMIN_OPEN_ID, name: '管理员张三', tenant_key: 'tenant_e2e_live' },
       [EMP_OPEN_ID]: { open_id: EMP_OPEN_ID, name: '员工李四', tenant_key: 'tenant_e2e_live' },
+      [MKT_ONLY_EDITOR_OPEN_ID]: { open_id: MKT_ONLY_EDITOR_OPEN_ID, name: '仅市场编辑赵', tenant_key: 'tenant_e2e_live' },
     },
     codes: new Map(),
     tokens: new Map(),
@@ -356,7 +358,7 @@ try {
     AUTH_SESSION_SECRET: 'e2e-live-session-secret-64-chars-0123456789abcdef0123456789abcd',
     AUTH_SESSION_TTL_SECONDS: '28800',
     ADMIN_FEISHU_IDS: `${ADMIN_OPEN_ID},ou_e2e_admin_wangwu`,
-    KB_MARKET_EDIT_OPEN_IDS: ADMIN_OPEN_ID,
+    KB_MARKET_EDIT_OPEN_IDS: `${ADMIN_OPEN_ID},${MKT_ONLY_EDITOR_OPEN_ID}`,
     KB_MARKET_ACCESS_OPEN_IDS: '',
     TRUSTED_PROXIES: '127.0.0.1',
     REQUIRE_PRIVATE_IP: '1',
@@ -732,12 +734,29 @@ try {
   const empMarketPage = await empCtx.request.get(`${proxyOrigin}/kb/market/market-home`, { headers: { Accept: 'text/html' } });
   assert(empMarketPage.status() === 403, '不在市场白名单中的登录员工访问市场 HTML 返回 403', { status: empMarketPage.status() });
   const empMarketMd = await empCtx.request.get(`${proxyOrigin}/kb/market/market-home.md`);
-  assert(empMarketMd.status() === 403 && !(await empMarketMd.text()).includes('游戏投放'), '非团队成员读取市场 .md 同样 403 且不返回正文', { status: empMarketMd.status() });
+  assert(empMarketMd.status() === 403 && !(await empMarketMd.text()).includes('游戏投放'), '白名单外员工读取市场 .md 同样 403 且不返回正文', { status: empMarketMd.status() });
   const empHomeHtml = await (await empCtx.request.get(`${proxyOrigin}/kb/`)).text();
   assert(!empHomeHtml.includes('/kb/market/'), '非团队成员拿到的 public 首页不含任何市场链接', {});
   const bearerOnMarket = await fetch(`${proxyOrigin}/kb/market/market-home.md`, { headers: { Authorization: `Bearer ${AGENT_TOKEN}` } });
   assert(bearerOnMarket.status === 401, '旧只读 KB_AGENT_API_TOKEN 访问受限市场 Markdown 返回 401', { status: bearerOnMarket.status });
   await empCtx.close();
+
+  // 仅市场编辑授权（非 ADMIN_FEISHU_IDS 全站管理员，模拟李翠贤/赵钰）：/admin 只展示市场分组且可打开编辑弹窗
+  await setMockUser(MKT_ONLY_EDITOR_OPEN_ID);
+  const mkEdCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'zh-CN' });
+  const mkEdPage = await makeTrackedPage(mkEdCtx, 'market-only-editor');
+  await mkEdPage.goto(`${proxyOrigin}/kb/admin`, { waitUntil: 'networkidle', timeout: 60_000 });
+  await mkEdPage.getByText('市场授权编辑（仅市场分析）', { exact: false }).first().waitFor({ state: 'visible', timeout: 20_000 });
+  assert(await mkEdPage.getByRole('button', { name: '+ 新建页面' }).isEnabled() && (await mkEdPage.getByRole('button', { name: '+ 外部链接' }).isDisabled()), '仅市场编辑者「+ 新建页面」可用而「+ 外部链接」禁用', {});
+  const mkEdTableText = await mkEdPage.locator('.rill-admin__table').innerText();
+  assert(mkEdTableText.includes('市场分析入口') && !mkEdTableText.includes('置顶文档'), '仅市场编辑者在 /admin 目录表只看到市场分组、看不到开发指南条目', { preview: mkEdTableText.slice(0, 120) });
+  await mkEdPage.locator('tr', { hasText: '市场分析入口' }).first().getByRole('button', { name: '编辑' }).click();
+  await mkEdPage.locator('dialog[open]').waitFor({ state: 'visible', timeout: 15_000 });
+  const groupOptions = await mkEdPage.locator('#rill-f-group option').evaluateAll((opts) => opts.map((o) => o.value));
+  assert(groupOptions.length >= 5 && groupOptions.every((v) => v.startsWith('market')), '编辑弹窗回填市场源文件成功且分组下拉只有市场分组', { groupOptions });
+  await mkEdPage.locator('button.rill-dialog__close').click();
+  await mkEdPage.locator('dialog').waitFor({ state: 'detached' });
+  await mkEdCtx.close();
 
   // 5. 管理员但手机 UA：与试玩台一致只读
   await setMockUser(ADMIN_OPEN_ID);

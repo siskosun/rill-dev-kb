@@ -918,7 +918,14 @@ export function createKbServer(options) {
     return false;
   }
 
-  async function requireMarketEditPermission(openId) {
+  function hasMarketEditRight(openId, client = null) {
+    if (!marketAccess.canEdit(openId || '')) return false;
+    if (config.authMode !== 'feishu') return true;
+    if (client) return Boolean(client.canWrite);
+    return true;
+  }
+
+  async function requireMarketEditPermission(openId, client = null) {
     if (config.authMode !== 'feishu') return;
     const mk = await marketAccess.check(openId || '');
     if (!mk.canEdit) {
@@ -927,17 +934,50 @@ export function createKbServer(options) {
         : (mk.reason || '无市场分析板块访问权限');
       throw Object.assign(new Error(msg), { statusCode: 403 });
     }
+    if (client && !client.canWrite) {
+      throw Object.assign(new Error('当前网络或设备不允许编辑，请在受管电脑与内网环境操作'), { statusCode: 403 });
+    }
   }
 
-  async function assertPayloadMarketAllowed(payload, openId) {
+  async function assertPayloadMarketAllowed(payload, openId, client = null) {
     if (config.authMode !== 'feishu') return;
     const catalog = loadCatalog(config.repoDir);
-    if (catalogTouchesMarket(catalog, {
-      groupId: payload?.groupId ? String(payload.groupId) : '',
-      slug: payload?.slug ? String(payload.slug) : '',
+    const groupId = payload?.groupId ? String(payload.groupId) : '';
+    const slug = payload?.slug ? String(payload.slug) : '';
+    const touchesMarket = catalogTouchesMarket(catalog, {
+      groupId,
+      slug,
       newGroupDir: payload?.newGroup && typeof payload.newGroup.dir === 'string' ? payload.newGroup.dir : '',
-    })) {
-      await requireMarketEditPermission(openId);
+    });
+
+    const isSiteAdmin = client ? Boolean(client.isAdmin) : true;
+    if (isSiteAdmin) {
+      if (touchesMarket) await requireMarketEditPermission(openId, client);
+      return;
+    }
+
+    // 非全站管理员（仅持有市场编辑授权的账号，如李翠贤、赵钰）：
+    // 仅允许保存市场分组内的普通页面，禁止外链写入、新建分组或与非市场分组互相搬动页面。
+    if (!hasMarketEditRight(openId, client)) {
+      throw Object.assign(new Error('当前账号没有市场分析板块编辑权限'), { statusCode: 403 });
+    }
+    const targetGroup = catalog.groups.find((g) => g.id === groupId || g.title === groupId);
+    let existingOwner = null;
+    if (slug) {
+      for (const g of catalog.groups) {
+        if (g.items.some((i) => i.type === 'page' && i.slug === slug)) {
+          existingOwner = g;
+          break;
+        }
+      }
+    }
+    const okShape =
+      payload?.kind === 'page' &&
+      !payload?.newGroup &&
+      Boolean(targetGroup && isMarketGroup(targetGroup)) &&
+      (!existingOwner || isMarketGroup(existingOwner));
+    if (!okShape) {
+      throw Object.assign(new Error('当前账号仅授权编辑市场分析板块的页面，不能修改其它分组内容或跨组移动页面'), { statusCode: 403 });
     }
   }
 
@@ -1017,8 +1057,8 @@ export function createKbServer(options) {
     };
   }
 
-  async function performSave(payload, session) {
-    await assertPayloadMarketAllowed(payload, session?.openId);
+  async function performSave(payload, session, client = null) {
+    await assertPayloadMarketAllowed(payload, session?.openId, client);
     const baseReject = await ensureSaveBaseFresh();
     if (baseReject) return baseReject;
 
@@ -1533,7 +1573,7 @@ export function createKbServer(options) {
           canAccessPc: client.canWrite,
           marketAccess: {
             allowed: mkInfo.allowed,
-            canEdit: mkInfo.canEdit === true,
+            canEdit: hasMarketEditRight(session?.openId || '', client),
             code: mkInfo.code,
             reason: mkInfo.reason,
           },
@@ -1703,9 +1743,21 @@ export function createKbServer(options) {
           sendJson(res, 401, { ok: false, error: '请先登录飞书' });
           return;
         }
-        if (!client.isAdmin) {
+        const isMarketOnlyEditor = !client.isAdmin && hasMarketEditRight(session?.openId || '', client);
+        if (!client.isAdmin && !isMarketOnlyEditor) {
           sendJson(res, 403, { ok: false, error: auth.getWriteBlockedReason(client, session) || '仅管理员可操作' });
           return;
+        }
+        if (isMarketOnlyEditor) {
+          // 仅具备市场编辑授权的账号（非全站管理员）：只放行市场编辑必需的 4 个接口。
+          // 令牌签发/吊销、状态、批量导入、/api/save 别名、校验预检等一律拒绝。
+          const allowedMarketEditorEndpoint =
+            (req.method === 'GET' && (rel === '/api/admin/portal' || rel === '/api/admin/page')) ||
+            (req.method === 'POST' && (rel === '/api/admin/save' || rel === '/api/admin/upload'));
+          if (!allowedMarketEditorEndpoint) {
+            sendJson(res, 403, { ok: false, error: '当前账号仅有市场分析板块的编辑授权，无权调用其它管理接口' });
+            return;
+          }
         }
 
         if (req.method === 'GET' && rel === '/api/admin/portal') {
@@ -1713,8 +1765,11 @@ export function createKbServer(options) {
             sendJson(res, 403, { ok: false, error: '禁止跨站读取' });
             return;
           }
-          const mkInfo = await marketAccess.check(session?.openId || '');
-          sendJson(res, 200, { ok: true, catalog: filterCatalogForMarketVisibility(loadCatalog(config.repoDir), mkInfo.canEdit === true) });
+          const baseCat = filterCatalogForMarketVisibility(loadCatalog(config.repoDir), hasMarketEditRight(session?.openId || '', client));
+          const outCat = client.isAdmin
+            ? baseCat
+            : { ...baseCat, groups: baseCat.groups.filter((g) => isMarketGroup(g)) };
+          sendJson(res, 200, { ok: true, catalog: outCat });
           return;
         }
 
@@ -1729,11 +1784,15 @@ export function createKbServer(options) {
           }
           try {
             const catalogNow = loadCatalog(config.repoDir);
-            if (catalogTouchesMarket(catalogNow, {
+            const touchesMkt = catalogTouchesMarket(catalogNow, {
               groupId: String(url.searchParams.get('group') || ''),
               slug: String(url.searchParams.get('slug') || ''),
-            })) {
-              await requireMarketEditPermission(session?.openId || '');
+            });
+            if (isMarketOnlyEditor && !touchesMkt) {
+              throw Object.assign(new Error('当前账号仅授权读取市场板块页面的编辑内容'), { statusCode: 403 });
+            }
+            if (touchesMkt) {
+              await requireMarketEditPermission(session?.openId || '', client);
             }
             const data = readPageForEditor(
               String(url.searchParams.get('group') || ''),
@@ -1923,7 +1982,7 @@ export function createKbServer(options) {
             return;
           }
           try {
-            const outcome = await enqueueSave(() => performSave(payload, session));
+            const outcome = await enqueueSave(() => performSave(payload, session, client));
             sendJson(res, outcome.httpStatus, outcome.body);
           } catch (error) {
             sendJson(res, error?.statusCode || 400, { ok: false, error: error instanceof Error ? error.message : String(error) });

@@ -41,6 +41,7 @@ const ADMIN_PAGE_SIZE = 50;
 interface LiveSessionState {
   authenticated: boolean;
   isAdmin: boolean;
+  marketCanEdit: boolean;
   userName: string;
   csrfToken: string;
   writeBlockedReason: string;
@@ -159,16 +160,19 @@ export default function AdminApp() {
     const nextLive: LiveSessionState = {
       authenticated: Boolean(data.authenticated),
       isAdmin: Boolean(data.isAdmin),
+      marketCanEdit: Boolean(data.marketAccess?.canEdit),
       userName: data.user?.name || '',
       csrfToken: data.csrfToken || '',
       writeBlockedReason: data.writeBlockedReason || '',
     };
     setLiveSession(nextLive);
     setExportFiles([]);
-    if (nextLive.isAdmin) {
+    if (nextLive.isAdmin || nextLive.marketCanEdit) {
       setStatusTone('ok');
       setStatusMsg(
-        `飞书管理员已登录（${nextLive.userName}）：正文/外链保存走快速构建，几秒即可发布上线；GitHub 在后台自动同步，无需等待（改代码/组件时才走完整构建）。`,
+        nextLive.isAdmin
+          ? `飞书管理员已登录（${nextLive.userName}）：正文/外链保存走快速构建，几秒即可发布上线；GitHub 在后台自动同步，无需等待（改代码/组件时才走完整构建）。`
+          : `市场编辑已授权（${nextLive.userName}）：当前可编辑「市场分析」目录下的页面，保存同样走快速构建发布；其它分组为只读。`,
       );
       const adminApi = `${basePrefix}/api/admin/portal`;
       void fetch(adminApi, {
@@ -317,7 +321,8 @@ export default function AdminApp() {
     }
   };
 
-  const canEditInLive = mode !== 'live' || Boolean(liveSession?.isAdmin);
+  const canEditInLive = mode !== 'live' || Boolean(liveSession?.isAdmin || liveSession?.marketCanEdit);
+  const isMarketOnlyEditor = mode === 'live' && Boolean(liveSession?.marketCanEdit) && !liveSession?.isAdmin;
 
   const chooseLocalFolder = async () => {
     const picker = (window as unknown as {
@@ -360,7 +365,7 @@ export default function AdminApp() {
   };
 
   const openCreateLink = () => {
-    if (!canEditInLive) return;
+    if (!canEditInLive || isMarketOnlyEditor) return;
     triggerButtonRef.current = document.activeElement as HTMLElement;
     const linkGroup = catalog.groups.find((g) => !g.dir) || catalog.groups[0];
     setSeed({
@@ -639,9 +644,11 @@ export default function AdminApp() {
     checking: '检测中',
     live: liveSession?.isAdmin
       ? `飞书在线管理（${liveSession.userName}）`
-      : liveSession?.authenticated
-        ? '飞书员工只读模式'
-        : '飞书登录（未登录）',
+      : liveSession?.marketCanEdit
+        ? `市场在线编辑（${liveSession.userName}）`
+        : liveSession?.authenticated
+          ? '飞书员工只读模式'
+          : '飞书登录（未登录）',
     bridge: '本地桥已连接（保存直写仓库）',
     fs: dirHandle ? `已授权文件夹：${dirHandle.name}` : '本地文件夹写入',
     export: '静态只读模式（导出文件）',
@@ -703,7 +710,7 @@ export default function AdminApp() {
                 {liveSession?.authenticated ? (
                   <>
                     <span>
-                      飞书账号：<strong>{liveSession.userName}</strong>（{liveSession.isAdmin ? '管理员，可编辑' : '普通员工，只读'}）
+                      飞书账号：<strong>{liveSession.userName}</strong>（{liveSession.isAdmin ? '管理员，可编辑' : liveSession.marketCanEdit ? '市场授权编辑（仅市场分析）' : '普通员工，只读'}）
                     </span>
                     <button type="button" className="rill-btn rill-btn--light rill-btn--sm" onClick={() => void handleLogout()}>
                       退出飞书登录
@@ -847,7 +854,7 @@ export default function AdminApp() {
               </form>
             </search>
             <div className="rill-admin__actions">
-              <button type="button" className="rill-btn rill-btn--light" onClick={openCreateLink} disabled={!canEditInLive}>
+              <button type="button" className="rill-btn rill-btn--light" onClick={openCreateLink} disabled={!canEditInLive || isMarketOnlyEditor}>
                 + 外部链接
               </button>
               <button type="button" className="rill-btn rill-btn--dark" onClick={openCreatePage} disabled={!canEditInLive}>

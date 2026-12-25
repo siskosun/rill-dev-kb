@@ -5,23 +5,23 @@
       "name": "kb-server.mjs 以生产环境变量独立子进程启动并通过健康检查",
       "pass": true,
       "detail": {
-        "pid": 143440,
-        "kbPort": 53328,
-        "proxyPort": 53329
+        "pid": 139356,
+        "kbPort": 54585,
+        "proxyPort": 54586
       }
     },
     {
       "name": "未登录访问 /kb/ 自动完成飞书 OAuth 登录并回到 /kb/ 主页",
       "pass": true,
       "detail": {
-        "finalUrl": "http://127.0.0.1:53329/kb/"
+        "finalUrl": "http://127.0.0.1:54586/kb/"
       }
     },
     {
       "name": "OAuth 回调地址为 publicOrigin + /auth/callback 且经模拟 Caddy 一次性 Cookie 分发到 KB",
       "pass": true,
       "detail": {
-        "redirectUri": "http://127.0.0.1:53329/auth/callback"
+        "redirectUri": "http://127.0.0.1:54586/auth/callback"
       }
     },
     {
@@ -98,11 +98,11 @@
       "detail": {
         "demoResponses": [
           {
-            "url": "http://127.0.0.1:53329/kb/demos/pool-dodge/index.html",
+            "url": "http://127.0.0.1:54586/kb/demos/pool-dodge/index.html",
             "status": 200
           },
           {
-            "url": "http://127.0.0.1:53329/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
+            "url": "http://127.0.0.1:54586/kb/demos/pool-dodge/assets/index-9L7xxfiP.js",
             "status": 200
           }
         ]
@@ -125,7 +125,7 @@
       "pass": true,
       "detail": {
         "buildMode": "content-only",
-        "buildDurationMs": 11850
+        "buildDurationMs": 11896
       }
     },
     {
@@ -136,14 +136,14 @@
       "name": "本地提交已立即 commit 且无需等待远端 push 即可返回",
       "pass": true,
       "detail": {
-        "headAfter1": "1f5144b9"
+        "headAfter1": "dfff7f4f"
       }
     },
     {
       "name": "后台 Git 同步自动把提交推送到 origin/main 并与本地 HEAD 对齐",
       "pass": true,
       "detail": {
-        "remoteHeadAfter1": "1f5144b9"
+        "remoteHeadAfter1": "dfff7f4f"
       }
     },
     {
@@ -174,9 +174,9 @@
       "pass": true,
       "detail": {
         "releasesLeft": [
-          "20261225084847-157950",
-          "20261225084910-34f683",
-          "20261225084926-d12517",
+          "20261225093655-cb5469",
+          "20261225093718-8ee512",
+          "20261225093734-56600b",
           "initial"
         ]
       }
@@ -221,7 +221,7 @@
         "status": 200,
         "via": "agent-token",
         "buildMode": "content-only",
-        "buildDurationMs": 12123
+        "buildDurationMs": 12151
       }
     },
     {
@@ -312,7 +312,7 @@
       }
     },
     {
-      "name": "非团队成员读取市场 .md 同样 403 且不返回正文",
+      "name": "白名单外员工读取市场 .md 同样 403 且不返回正文",
       "pass": true,
       "detail": {
         "status": 403
@@ -328,6 +328,31 @@
       "pass": true,
       "detail": {
         "status": 401
+      }
+    },
+    {
+      "name": "仅市场编辑者「+ 新建页面」可用而「+ 外部链接」禁用",
+      "pass": true,
+      "detail": {}
+    },
+    {
+      "name": "仅市场编辑者在 /admin 目录表只看到市场分组、看不到开发指南条目",
+      "pass": true,
+      "detail": {
+        "preview": "知识库目录、页面与外部链接列表\n名称与摘要\t类型\t更新时间\t操作\n\n📈\n市场分析入口\n市场分析 · 统一市场认知、历史数据与经验沉淀、资产复用（含世界书）与数据接口的市场知识库总入口。\n\t页面\t今天更新\t编辑\n\n🧭\n统一市场认知入口\n统"
+      }
+    },
+    {
+      "name": "编辑弹窗回填市场源文件成功且分组下拉只有市场分组",
+      "pass": true,
+      "detail": {
+        "groupOptions": [
+          "market",
+          "market-cognition",
+          "market-history",
+          "market-assets",
+          "market-data"
+        ]
       }
     },
     {
@@ -349,8 +374,8 @@
       "pass": true,
       "detail": {
         "httpStatus": 200,
-        "localHead": "fafee86b9c915a87b79cbbff93beb19b2a24b0e8",
-        "publishSha": "fafee86b9c915a87b79cbbff93beb19b2a24b0e8",
+        "localHead": "2c00ae2ab3d9b8b8ca7fd7aea1bfa9ea42423642",
+        "publishSha": "2c00ae2ab3d9b8b8ca7fd7aea1bfa9ea42423642",
         "publishBy": "git-reconcile"
       }
     },

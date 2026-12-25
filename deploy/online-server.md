@@ -52,7 +52,7 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 | 登出 | `POST /kb/auth/logout`（CSRF 校验通过）清除当前飞书身份 `subjectHash` 下的**全部**会话（与试玩台一致） |
 | 客户端 IP 判定 | 仅当 socket 对端命中 `TRUSTED_PROXIES`（`127.0.0.1`）且 `X-Forwarded-Proto: https` 且 `X-Forwarded-For` 为单个合法 IP 并与 `X-Real-IP` 完全一致时采信，否则 IP 视为空（只读/拒绝） |
 | 读权限（普通页面） | 登录的飞书员工（`ALLOWED_CIDRS` 内网/VPN 网段内；手机端也可阅读文档与试玩）；或持 `KB_AGENT_API_TOKEN` 的 Bearer 只读访问 |
-| **市场分析板块权限（`/market/...`）** | **显式 `open_id` 白名单（`KB_MARKET_EDIT_OPEN_IDS` 编辑+访问、`KB_MARKET_ACCESS_OPEN_IDS` 仅访问）**：当前编辑+访问为陈炯璇、董克敌；仅访问为孙志超、张肖依、马松枝。名单外用户（含其它管理员）一律 403；仅访问用户不能编辑/导入/搬走市场页。通用 `KB_AGENT_API_TOKEN` 不能读市场静态文件 |
+| **市场分析板块权限（`/market/...`）** | **显式 `open_id` 白名单（`KB_MARKET_EDIT_OPEN_IDS` 编辑+访问、`KB_MARKET_ACCESS_OPEN_IDS` 仅访问）**：当前编辑+访问为陈炯璇、董克敌、李翠贤、赵钰（其中李翠贤、赵钰仅获市场编辑权，非全站管理员）；仅访问为孙志超、张肖依、马松枝、梁名珠。名单外用户一律 403；仅访问用户不能编辑市场页。通用 `KB_AGENT_API_TOKEN` 不能读市场静态文件 |
 | `canWrite`（试玩台原始语义） | `allowedNetwork && !isMobile && isPcAllowed && Boolean(ip) && authenticated`；`isMobile` 由 `MOBILE_IPS`、`sec-ch-ua-mobile:?1`、手机 UA 正则判定；`isPcAllowed` 要求命中 `PC_IPS` |
 | **`isAdmin`（KB 写权限唯一门槛）** | 在 `canWrite` 为真基础上，要求 `session.openId` 在 **`ADMIN_FEISHU_IDS`**（从试玩台环境原样复制）内，且若 `ADMIN_IPS` 非空还要求 IP 命中 `ADMIN_IPS` |
 | CSRF 与来源校验 | 写请求必须 `Sec-Fetch-Site != cross-site`、`X-Wanba: admin`（登出为 `login`）、`Origin === KB_PUBLIC_ORIGIN`、`X-Wanba-CSRF` 与 session 中 token 做 `timingSafeEqual`、`Content-Type: application/json` |
@@ -132,8 +132,10 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 
 名单**只保存在服务器 `/etc/rill-dev-kb.env`**（权限 `root:rill-kb 0640`），公开 Git 仓库里只有变量名占位，没有真实 `open_id`。当前线上配置对应的人员策略：
 
-- **编辑 + 访问（`KB_MARKET_EDIT_OPEN_IDS`）**：陈炯璇、董克敌。可阅读市场全部网页/`.md`/JSON，并可新建、编辑、保存、导入市场页面（网页保存仍需满足原有 `isAdmin` 飞书管理员 + 内网 + PC_IPS 规则；Agent 令牌写市场也要求令牌归属人在编辑名单中）。
-- **仅访问（阅读，`KB_MARKET_ACCESS_OPEN_IDS`）**：孙志超、张肖依、马松枝。可正常浏览市场所有网页、`.md`、`data-interfaces.json` 和完整版侧边栏/主页/搜索/`llms`；**不能**保存/编辑/导入市场页面，不能把市场页面 slug 移到其它分组，也不会在 `/admin` 编辑器目录里看到市场分组（即使孙志超是全站管理员）。孙志超的非市场管理员编辑权不受影响；张肖依、马松枝无需是管理员即可阅读。
+- **编辑 + 访问（`KB_MARKET_EDIT_OPEN_IDS`）**：陈炯璇、董克敌、李翠贤、赵钰。都可阅读市场全部网页/`.md`/JSON 并编辑市场内容。
+  - 陈炯璇、董克敌在 `ADMIN_FEISHU_IDS` 内：拥有全站管理员能力（含市场批量 import、外链等）。
+  - **李翠贤、赵钰不在 `ADMIN_FEISHU_IDS` 内（仅市场编辑授权）**：在内网受管 PC（满足 `client.canWrite`：内网 + 非手机 + `PC_IPS`）下可打开 `/admin` 编辑市场页面——`/api/admin/portal` 只返回市场分组，前端显示「市场授权编辑（仅市场分析）」、`+ 新建页面` 可用、`+ 外部链接` 禁用。服务端为这类用户单独放行且仅放行 4 个管理端点：`GET /api/admin/portal`（仅市场组）、`GET /api/admin/page`（仅市场页）、`POST /api/admin/save`（仅市场普通 `page` 保存、禁新建分组/外链/跨组进出搬动，且叠加 `client.canWrite` 校验）、`POST /api/admin/upload`（白名单附件上传）。其余管理端点（`agent-tokens` 签发/列表/吊销、`status`、`import`、`validate`、`/api/save` 别名）一律 403。`ADMIN_FEISHU_IDS` 不需要也不应该为她们修改。
+- **仅访问（阅读，`KB_MARKET_ACCESS_OPEN_IDS`）**：孙志超、张肖依、马松枝、梁名珠。可正常浏览市场所有网页、`.md`、`data-interfaces.json` 和完整版侧边栏/主页/搜索/`llms`；不能编辑市场页面。孙志超的全站管理员身份使其非市场编辑权不受影响；张肖依、马松枝、梁名珠无需是管理员即可阅读。
 - `KB_MARKET_EDIT_OPEN_IDS` 中的成员自动拥有访问权（有效访问集合为两者并集）。不在两个名单内的其它任何人（包括 `ADMIN_FEISHU_IDS` 里的其它管理员）访问市场一律 403。
 - **不需要飞书额外权限**：本方案不调用飞书通讯录接口，不查部门，无需飞书应用开通讯录权限。白名单在服务启动时加载为内存 `Set`，校验为纯内存查询（微秒级、零外网请求）。
 
@@ -141,8 +143,8 @@ KB 服务（server/kb-server.mjs，systemd: rill-dev-kb.service，User=rill-kb�
 
 1. 编辑服务器 `/etc/rill-dev-kb.env`（建议先备份为 `0600` 权限的 `.bak` 文件），设置逗号分隔的 `open_id` 列表（每个必须以 `ou_` 开头，否则服务会因配置校验失败拒绝启动）：
    ```ini
-   KB_MARKET_EDIT_OPEN_IDS=ou_陈炯璇的open_id,ou_董克敌的open_id
-   KB_MARKET_ACCESS_OPEN_IDS=ou_孙志超的open_id,ou_张肖依的open_id,ou_马松枝的open_id
+   KB_MARKET_EDIT_OPEN_IDS=ou_陈炯璇,ou_董克敌,ou_李翠贤,ou_赵钰
+   KB_MARKET_ACCESS_OPEN_IDS=ou_孙志超,ou_张肖依,ou_马松枝,ou_梁名珠
    ```
 2. 重启服务使新名单生效（会话持久化在 `/var/lib/rill-dev-kb/sessions.json`，重启用户无需重新登录）：
    ```bash

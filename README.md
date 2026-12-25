@@ -26,7 +26,7 @@ npm run edit:dev
 npm run edit:bridge
 
 # 质量门禁与测试
-npm test                 # 61 个单元测试（组件、门户/侧边栏树/导入、市场白名单权限矩阵与双视图隔离、飞书鉴权/CSRF/会话/Git 推送）
+npm test                 # 73 个单元测试（组件、门户/侧边栏树/导入、市场白名单与仅市场编辑者权限边界、飞书鉴权/CSRF/会话/Git 守卫与同步推送）
 npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含无市场公开变体零泄漏断言与搜索隔离）
 ```
 
@@ -64,8 +64,10 @@ npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含�
 
 市场分析（`/market/...`）在网页端采用**显式飞书 `open_id` 白名单授权**（不查部门、无需飞书额外权限）。授权名单只存服务器 `/etc/rill-dev-kb.env`，不写进公开 Git 仓库。当前线上策略（对应环境变量名单）：
 
-- **编辑 + 访问（`KB_MARKET_EDIT_OPEN_IDS`）**：陈炯璇、董克敌。两者都可以阅读市场全部页面，并在满足原有飞书管理员/内网/PC 规则的前提下编辑、保存、导入市场内容。
-- **仅访问（阅读，不含编辑）（`KB_MARKET_ACCESS_OPEN_IDS`）**：孙志超、张肖依、马松枝。可读市场全部网页、`.md`、`data-interfaces.json` 以及完整版侧边栏/主页/搜索/`llms`，但**不能**在市场保存、编辑、导入页面或搬走市场页面（即使孙志超本身是全站管理员，市场板块也保持只读）。`KB_MARKET_EDIT_OPEN_IDS` 中的成员自动包含在访问名单内。
+- **编辑 + 访问（`KB_MARKET_EDIT_OPEN_IDS`）**：陈炯璇、董克敌、李翠贤、赵钰。四人都可阅读市场全部页面并编辑市场内容：
+  - 陈炯璇、董克敌本身在 `ADMIN_FEISHU_IDS` 内，拥有全站管理员权限（含市场导入、外链等全部管理员能力）。
+  - **李翠贤、赵钰属于「仅市场编辑授权」（不要求写进 `ADMIN_FEISHU_IDS`，全站管理员名单不变）**：在受管内网 PC（非手机、命中 `PC_IPS`）登录后打开 `/admin` 即可编辑、新建、保存市场页面并上传附件（同样自动构建发布与 Git 提交），后台目录和编辑弹窗只显示市场分组。限制边界：不能新建/修改外链、不能新建分组、不能把市场页与非市场页跨组搬动、不能通过编辑接口读取非市场页源文件、不能签发 Agent 令牌、不能调批量 import 或管理状态接口（这些仍仅限 `ADMIN_FEISHU_IDS`）；手机或非内网环境下自动变为只读。
+- **仅访问（阅读，不含编辑）（`KB_MARKET_ACCESS_OPEN_IDS`）**：孙志超、张肖依、马松枝、梁名珠。可读市场全部网页、`.md`、`data-interfaces.json` 以及完整版侧边栏/主页/搜索/`llms`，但**不能**编辑市场页面（即使孙志超本身是全站管理员，市场板块也保持只读；梁名珠与张肖依、马松枝一样无需是全站管理员即可阅读）。`KB_MARKET_EDIT_OPEN_IDS` 中的成员自动包含在访问名单内。
 - **名单外的人一律不可访问市场板块**：不在两个名单中的飞书用户（即使 `ADMIN_FEISHU_IDS` 里的其它管理员）访问 `/market/*` 一律 403，`/api/auth/session` 返回 `marketAccess.allowed=false`。
 
 - **双构建产物隔离（不是仅隐藏菜单）**：每次发布（`publish-release.mjs` 或服务端保存/导入）会构建两份独立静态站并放在 `releases/<stamp>/` 下：`market/` 为完整版（含市场路由、侧边栏、主页卡片、搜索索引、JS bundle、`llms*.txt`），`public/` 为无市场公开版（路由、sitemap、侧边栏、主页、JS bundle、搜索索引 JSON、`llms*.txt` 全部物理不含市场页面内容，构建断言 `check-build.mjs` 会对所有 HTML/MD/TXT/JSON/JS 扫描市场正文与目录哨兵确保零泄漏）。
@@ -133,6 +135,6 @@ npm run verify           # 完整 10 阶段门禁（提交前 / CI 必跑，含�
 `verification/` 下保留三份纯文本测试报告（可入 Git）：
 - `e2e-report.json`：针对**生产静态构建**的 E2E 报告（运行 `npm run test:e2e`，40 项断言，覆盖可玩 Phaser demo、中文搜索、PandaWiki 新主页与管理页只读导出模式、站点名与置顶文档顺序/加粗/三篇飞书链接、市场分析顶层组四子目录嵌套与默认折叠及无 v2 残留，且断言仓库不产生幽灵文件、控制台零报错）。
 - `admin-edit-e2e-report.json`：针对**本机写入桥 + dev 热更新模式**的 E2E 报告（运行 `npm run test:e2e:admin`，16 项断言，脚本自动起临时桥与 dev 服务、跑安全与读写断言、结束后自动还原测试数据并通过一致性检查）。
-- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，58 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 OAuth + 本地 bare Git 远端 + 真实 Chrome 与真实双视图构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、市场板块白名单隔离（白名单内可见/名单外 403 且 public 视图零市场链接/通用 token 401）、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
+- `live-server-e2e-report.json`：针对**线上飞书登录 + 管理员在线编辑模式**的 E2E 报告（运行 `npm run test:e2e:live`，65 项断言，模拟 Caddy Cookie 分流回调 + 模拟飞书 OAuth + 本地 bare Git 远端 + 真实 Chrome 与真实双视图构建切换 release，验证普通员工/手机/非 PC 网段拒绝写入、市场板块白名单隔离（白名单内可见/名单外 403 且 public 视图零市场链接/通用 token 401/仅市场编辑者非全站管理员时 `/admin` 只显市场分组并可开编辑弹窗）、GitHub push 后周期 reconcile 自动拉取构建发布且双视图齐全、Agent 编辑令牌的生成/独立保存/吊销、正文内容快路径构建（content-only）+ Git 后台防抖推送、网页上传附件自动插链与发布、粘贴自动提取链接以及 CSP 零报错）。
 
 两套脚本都可用环境变量 `PLAYWRIGHT_CORE_PATH` 或本地临时安装的 `playwright-core` 驱动本机 Chrome/Edge（路径用 `CHROME_PATH` 覆盖）。截图 `*.png` 输出在 `verification/`（gitignore，可随时用脚本重新生成）。
