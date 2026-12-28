@@ -171,6 +171,17 @@
           "summary": "历史投放分析中共同队列、归属与标签异常的检查经验；财务结果已删除。",
           "createdAt": "2026-12-25T06:36:45.160Z",
           "updatedAt": "2026-12-25T07:12:30.740Z"
+        },
+        {
+          "type": "page",
+          "slug": "market-blockbuster",
+          "file": "market/cognition/market-blockbuster.md",
+          "route": "/market/cognition/market-blockbuster",
+          "title": "第一章：什么样的游戏是爆款？",
+          "emoji": "📈",
+          "summary": "认识爆款类型、市场指标与玩吧选品误区。",
+          "createdAt": "2026-12-28T04:20:22.092Z",
+          "updatedAt": "2026-12-28T04:20:22.092Z"
         }
       ]
     },
