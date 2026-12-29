@@ -266,6 +266,17 @@
           "summary": "春秀路上的百货店统一设定与角色词条库：7位主角、5位顾客、关系网、剧情公式及素材应用规范。",
           "createdAt": "2026-12-29T02:39:58.065Z",
           "updatedAt": "2026-12-29T02:39:58.065Z"
+        },
+        {
+          "type": "page",
+          "slug": "market-wanba-ip-guide",
+          "file": "market/assets/market-wanba-ip-guide.md",
+          "route": "/market/assets/market-wanba-ip-guide",
+          "title": "玩吧IP角色库（wanba-ip）安装与使用说明",
+          "emoji": "🧩",
+          "summary": "玩吧IP角色库 v0.4.0 原生安装与使用指南，包含ZIP安装包、Node.js环境、MCP配置、验证与故障处理。",
+          "createdAt": "2026-12-29T07:23:29.553Z",
+          "updatedAt": "2026-12-29T07:23:29.553Z"
         }
       ]
     },
