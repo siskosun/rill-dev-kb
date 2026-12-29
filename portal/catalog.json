@@ -255,6 +255,17 @@
           "summary": "玩吧小玩IP的统一设定与角色词条库：12款人设、质感与体型变体、关系网及素材应用规范。",
           "createdAt": "2026-12-29T02:38:41.895Z",
           "updatedAt": "2026-12-29T02:38:41.895Z"
+        },
+        {
+          "type": "page",
+          "slug": "market-chunxiulu-world-book",
+          "file": "market/assets/market-chunxiulu-world-book.md",
+          "route": "/market/assets/market-chunxiulu-world-book",
+          "title": "玩吧世界书-春秀路上的百货店",
+          "emoji": "📖",
+          "summary": "春秀路上的百货店统一设定与角色词条库：7位主角、5位顾客、关系网、剧情公式及素材应用规范。",
+          "createdAt": "2026-12-29T02:39:58.065Z",
+          "updatedAt": "2026-12-29T02:39:58.065Z"
         }
       ]
     },
