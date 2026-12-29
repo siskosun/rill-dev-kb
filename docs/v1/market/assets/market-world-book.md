@@ -18,7 +18,7 @@ description: "世界书（世界观与题材设定词条库）的收录格式、
 
 ## 配套角色库工具
 
-- [玩吧IP角色库（wanba-ip）安装与使用说明](https://moqipobing.feishu.cn/docx/KT24dDleWorE5jxMfrfclpphnub)：适用于小玩与春秀路上的百货店，包含本地安装包 `wanba-ip-0.4.0.tgz`、Node.js 18+ 环境要求、MCP 配置、安装验证及故障处理。
+- [玩吧IP角色库（wanba-ip）安装与使用说明](./market-wanba-ip-guide)：适用于小玩与春秀路上的百货店，包含 ZIP 安装包（解压后为 `wanba-ip-0.4.0.tgz`）、Node.js 18+ 环境要求、MCP 配置、安装验证及故障处理。
 
 > 角色库在合作方电脑本地运行，不联网，数据不出本机。角色设定与形象版权归玩吧所有，仅限授权合作范围内使用，不得再分发。
 
