@@ -244,6 +244,17 @@
           "summary": "世界书（世界观与题材设定词条库）的收录格式、版本管理与检索复用规范。",
           "createdAt": "2026-12-25T07:12:30.740Z",
           "updatedAt": "2026-12-25T07:12:30.740Z"
+        },
+        {
+          "type": "page",
+          "slug": "market-wanba-xiaowan-world-book",
+          "file": "market/assets/market-wanba-xiaowan-world-book.md",
+          "route": "/market/assets/market-wanba-xiaowan-world-book",
+          "title": "玩吧世界书-小玩IP角色矩阵",
+          "emoji": "📖",
+          "summary": "玩吧小玩IP的统一设定与角色词条库：12款人设、质感与体型变体、关系网及素材应用规范。",
+          "createdAt": "2026-12-29T02:38:41.895Z",
+          "updatedAt": "2026-12-29T02:38:41.895Z"
         }
       ]
     },
